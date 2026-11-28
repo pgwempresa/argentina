@@ -18,9 +18,9 @@ test('envia as credenciais nos cabeçalhos (só no backend)', async () => {
 
 test('catálogo consulta país, moeda e ambiente', async () => {
   let url;
-  const z = criarZenith({ publicKey: 'p', secretKey: 's', fetch: async u => { url = u; return resposta(200, { items: [{ code: 'blik' }] }); } });
-  await z.metodos({ country: 'PL', currency: 'PLN', environment: 'production' });
-  assert.match(url, /\/integrations\/payment-methods\?country=PL&currency=PLN&environment=production$/);
+  const z = criarZenith({ publicKey: 'p', secretKey: 's', fetch: async u => { url = u; return resposta(200, { items: [{ code: 'card' }] }); } });
+  await z.metodos({ country: 'ES', currency: 'EUR', environment: 'production' });
+  assert.match(url, /\/integrations\/payment-methods\?country=ES&currency=EUR&environment=production$/);
 });
 
 test('4xx vira ZenithError com código e não é incerto', async () => {

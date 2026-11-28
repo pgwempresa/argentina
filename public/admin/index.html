@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Pedidos · Twoja Historia</title>
+<title>Pedidos · Tu Historia</title>
 <link href="/fonts/fonts.css" rel="stylesheet">
 <style>
 :root{
@@ -201,9 +201,9 @@ button{cursor:pointer}
 <!-- Login -->
 <main class="login" id="telaLogin" hidden>
   <form class="login-card" id="formLogin">
-    <div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a2 2 0 0 1 2-2h13v16H6.5A2.5 2.5 0 0 0 4 21.5"/><path d="M19 17H6.5A2.5 2.5 0 0 0 4 19.5"/></svg></span><span>Twoja Historia<small>Polska</small></span></div>
+    <div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a2 2 0 0 1 2-2h13v16H6.5A2.5 2.5 0 0 0 4 21.5"/><path d="M19 17H6.5A2.5 2.5 0 0 0 4 19.5"/></svg></span><span>Tu Historia<small>España</small></span></div>
     <h1>Entrar no painel</h1>
-    <p>Pedidos gerados e pagos — Polónia.</p>
+    <p>Pedidos gerados e pagos — Espanha.</p>
     <label class="field"><span>Senha</span><input class="input" type="password" id="senha" autocomplete="current-password" required autofocus></label>
     <div class="erro-login" id="erroLogin" role="alert"></div>
     <button class="btn btn-primary" type="submit" id="btnEntrar">Entrar</button>
@@ -213,7 +213,7 @@ button{cursor:pointer}
 <!-- Painel -->
 <div id="telaApp" hidden>
   <header class="topbar"><div class="topbar-in">
-    <div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a2 2 0 0 1 2-2h13v16H6.5A2.5 2.5 0 0 0 4 21.5"/><path d="M19 17H6.5A2.5 2.5 0 0 0 4 19.5"/></svg></span><span>Twoja Historia<small>Polska</small></span></div>
+    <div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a2 2 0 0 1 2-2h13v16H6.5A2.5 2.5 0 0 0 4 21.5"/><path d="M19 17H6.5A2.5 2.5 0 0 0 4 19.5"/></svg></span><span>Tu Historia<small>España</small></span></div>
     <nav class="nav" aria-label="Secções"><a href="#pedidos" data-v="pedidos" aria-current="page">Pedidos</a><a href="#logs" data-v="logs">Logs <span class="nav-badge" id="navErros" title="Erros nas últimas 24 h"></span></a></nav>
     <div class="grow"></div>
     <span class="atualizado" id="atualizado"></span>
@@ -301,7 +301,7 @@ button{cursor:pointer}
   'use strict';
   const $ = id => document.getElementById(id);
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const eur = v => Number(v || 0).toLocaleString('pt-PT', { style: 'currency', currency: 'PLN' });
+  const eur = v => Number(v || 0).toLocaleString('pt-PT', { style: 'currency', currency: 'EUR' });
   const TZ = 'Europe/Warsaw';
   const fDia = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
   const fData = new Intl.DateTimeFormat('pt-PT', { timeZone: TZ, day: '2-digit', month: 'short' });
@@ -335,7 +335,7 @@ button{cursor:pointer}
     pagamento_recusado: 'Pagamento recusado', pagamento_estornado: 'Pagamento estornado',
     email_invalido: 'E-mail inválido', nome_invalido: 'Nome e apelido inválidos', pagamento_falhou: 'Pagamento não concluído no formulário',
     sessao_falhou: 'Formulário de pagamento falhou', sessao_origin: 'Página fora da origin autorizada', zenith_recusou: 'Zenith recusou o checkout', zenith_sem_resposta: 'Zenith sem resposta',
-    zenith_consulta: 'Falha ao consultar a Zenith', zenith_catalogo: 'Catálogo da Zenith indisponível', metodo_indisponivel: 'BLIK não liberado na conta',
+    zenith_consulta: 'Falha ao consultar a Zenith', zenith_catalogo: 'Catálogo da Zenith indisponível', metodo_indisponivel: 'Método de pagamento não liberado na conta',
     checkout_divergente: 'Checkout não confere com o pedido', sem_chave: 'Chave Zenith em falta',
     webhook: 'Webhook da Zenith', webhook_invalido: 'Webhook com assinatura inválida', webhook_divergente: 'Webhook não confere com o pedido',
     webhook_desconhecido: 'Webhook de pedido desconhecido', meta_capi: 'Erro na API da Meta',
@@ -353,7 +353,7 @@ button{cursor:pointer}
   const st = { pedidos: [], falhas: [], logs: [], vista: 'pedidos', nivel: null, limiteLogs: 150, periodo: 'hoje', tab: 'todos', busca: '', limite: 100, carregadoEm: 0, aberto: null };
 
   const extrasDe = p => [p.addon_colorir && 'Colorir', p.addon_expressa && 'Expressa', p.obExtras && '+2 Histórias', p.obCartinha && 'Cartinha Pai Natal'].filter(Boolean);
-  const metodoTxt = p => p.metodoPago ? ({ card: 'Cartão', blik: 'BLIK' }[p.metodoPago] || p.metodoPago.toUpperCase()) : (p.metodo === 'blik' ? 'BLIK' : 'Zenith');
+  const metodoTxt = p => p.metodoPago ? ({ card: 'Cartão', bizum: 'Bizum', 'apple-pay': 'Apple Pay', 'google-pay': 'Google Pay' }[p.metodoPago] || p.metodoPago.toUpperCase()) : 'Zenith';
   const crianca = p => p.quizData?.child_name_full || p.quizData?.child_name || 'Sem nome';
   const grupo = s => (s === 'expired' || s === 'rejected') ? 'falhou' : s;
   // Cada vez que o formulário de pagamento reabre (erro no cartão, PIN errado, "tentar de novo")
@@ -446,7 +446,7 @@ button{cursor:pointer}
     if (!z) { el.hidden = true; return; }
     const lista = z.metodos.length ? z.metodos.map(m => `<code>${esc(m)}</code>`).join(' ') : 'nenhum';
     let cls = 'mal', txt;
-    if (!z.chaves) txt = 'Zenith: chaves não configuradas. Cadastre <code>ZENITH_PUBLIC_KEY</code> e <code>ZENITH_SECRET_KEY</code> na Vercel e faça redeploy. Até lá o checkout mostra "BLIK indisponível".';
+    if (!z.chaves) txt = 'Zenith: chaves não configuradas. Cadastre <code>ZENITH_PUBLIC_KEY</code> e <code>ZENITH_SECRET_KEY</code> na Vercel e faça redeploy. Até lá o checkout mostra "pagamento indisponível".';
     else if (z.erro) txt = `Zenith: a consulta dos métodos falhou — <code>${esc(z.erro)}</code>. Confirme se as chaves estão certas e liberadas para <code>${esc(z.ambiente)}</code>.`;
     else if (!z.metodos.length) txt = `Zenith: as chaves funcionam, mas nenhum método está liberado para ${esc(z.pais)}/${esc(z.moeda)}/${esc(z.ambiente)}${z.conflitos?.length ? ` · em conflito: ${z.conflitos.map(c => `<code>${esc(c)}</code>`).join(' ')}` : ''}. Peça à Zenith para liberar.`;
     else { cls = 'ok'; txt = `Zenith ligada · ${esc(z.ambiente)} · métodos: ${lista} · webhook ${z.webhookAssinado ? 'com assinatura' : 'sem secret (confirmação por consulta)'} · origin ${(z.origins || []).map(o => `<code>${esc(o)}</code>`).join(' ') || '<code>nenhuma</code>'}`; }
@@ -487,7 +487,7 @@ button{cursor:pointer}
     const falhasVis = falhasPeriodo.filter(falhaNaBusca);
     $('cFalhas').textContent = falhasVis.length;
     $('kFalhas').hidden = !falhasPeriodo.length;
-    $('kFalhas').textContent = falhasPeriodo.length === 1 ? '1 falha ao gerar o BLIK' : falhasPeriodo.length + ' falhas ao gerar o BLIK';
+    $('kFalhas').textContent = falhasPeriodo.length === 1 ? '1 falha ao gerar o pagamento' : falhasPeriodo.length + ' falhas ao gerar o pagamento';
     const doPeriodo = st.pedidos.filter(noPeriodo);
     const visiveis = doPeriodo.filter(naBusca);
     const pagos = doPeriodo.filter(p => p.status === 'pago');
@@ -577,11 +577,11 @@ button{cursor:pointer}
   function dicaFalha(f) {
     if (f.tipo === 'email_invalido') return 'O e-mail escrito não é válido.';
     if (f.tipo === 'nome_invalido') return 'A Zenith exige nome e apelido reais (duas palavras, sem números). O cliente viu o aviso para corrigir.';
-    if (f.tipo === 'pagamento_falhou') return 'O cliente tentou pagar no formulário da Zenith e não concluiu (recusado pelo banco, BLIK/3D Secure não confirmado ou dados errados). Nada foi cobrado; o formulário reabre para tentar de novo.';
+    if (f.tipo === 'pagamento_falhou') return 'O cliente tentou pagar no formulário da Zenith e não concluiu (recusado pelo banco, 3D Secure não confirmado ou dados errados). Nada foi cobrado; o formulário reabre para tentar de novo.';
     if (f.tipo === 'origin_nao_autorizada' || f.tipo === 'sessao_origin') return 'O endereço do site não está autorizado no Zenith Elements. Cadastre a origin exata (ex.: https://twojahistoria.vercel.app) no painel da Zenith e em ZENITH_ELEMENTS_ORIGIN.';
-    if (f.tipo === 'sessao_falhou') return 'A Zenith recusou abrir o formulário de pagamento. Veja o código acima e confirme com a Zenith se a conta está liberada para PL/PLN.';
+    if (f.tipo === 'sessao_falhou') return 'A Zenith recusou abrir o formulário de pagamento. Veja o código acima e confirme com a Zenith se a conta está liberada para ES/EUR.';
     if (f.tipo === 'sem_chave') return 'Cadastre ZENITH_PUBLIC_KEY e ZENITH_SECRET_KEY nas variáveis da Vercel e faça redeploy.';
-    if (f.tipo === 'metodo_indisponivel') return 'O BLIK não veio no catálogo da conta para PL/PLN neste ambiente. Confirme com a Zenith se o BLIK está liberado em produção.';
+    if (f.tipo === 'metodo_indisponivel') return 'Nenhum método de pagamento veio no catálogo da conta para ES/EUR neste ambiente. Confirme com a Zenith se a Espanha está liberada em produção.';
     if (f.tipo === 'zenith_sem_resposta') return 'A Zenith não respondeu a tempo. Se o cliente tentar de novo, é usada a mesma chave de idempotência — não duplica a cobrança.';
     if (f.codigo === 'CUSTOMER_EMAIL_INVALID') return 'A Zenith recusa e-mails de teste, temporários ou descartáveis.';
     if (f.codigo === 'CUSTOMER_NAME_INVALID') return 'A Zenith recusou o nome (nomes falsos, iniciais soltas ou números).';
@@ -615,7 +615,7 @@ button{cursor:pointer}
     const lista = logsFiltrados();
     st.filtradosLogs = lista;
     if (!lista.length) {
-      $('logLista').innerHTML = `<div class="vazio"><strong>${st.logs.length ? 'Nada neste filtro' : 'Ainda não há registos'}</strong>${st.logs.length ? 'Experimente outro período ou nível.' : 'Cada BLIK gerado, pagamento, falha e entrada no painel aparece aqui.'}</div>`;
+      $('logLista').innerHTML = `<div class="vazio"><strong>${st.logs.length ? 'Nada neste filtro' : 'Ainda não há registos'}</strong>${st.logs.length ? 'Experimente outro período ou nível.' : 'Cada pagamento gerado, pagomento, falha e entrada no painel aparece aqui.'}</div>`;
       $('btnMaisLogs').hidden = true;
       return;
     }
@@ -666,7 +666,7 @@ button{cursor:pointer}
     if (l.tipo === 'zenith_consulta' || l.tipo === 'zenith_catalogo') return 'A consulta à Zenith falhou; o sistema volta a tentar sozinho. Se repetir muito, confirme as chaves.';
     if (l.tipo === 'pagamento_estornado') return 'O pagamento foi estornado ou contestado. Confira no painel da Zenith.';
     if (l.tipo === 'meta_capi') return 'A compra foi registada pelo Pixel no browser, mas a API de Conversões recusou. Confirme o META_TOKEN.';
-    if (l.tipo === 'pagamento_expirado') return 'O cliente não confirmou o BLIK a tempo. Pode contactá-lo pelo e-mail.';
+    if (l.tipo === 'pagamento_expirado') return 'O cliente não confirmou o pagamento a tempo. Pode contactá-lo pelo e-mail.';
     if (l.tipo === 'pagamento_recusado') return 'O pagamento foi recusado no banco do cliente.';
     return dicaFalha(l);
   }
@@ -688,7 +688,7 @@ button{cursor:pointer}
     document.querySelectorAll('.nav a').forEach(a => a.toggleAttribute('aria-current', a.dataset.v === st.vista));
     document.querySelectorAll('.nav a[aria-current]').forEach(a => a.setAttribute('aria-current', 'page'));
     $('busca').placeholder = st.vista === 'logs' ? 'Procurar e-mail, código, IP…' : 'Procurar nome ou e-mail';
-    document.title = (st.vista === 'logs' ? 'Logs' : 'Pedidos') + ' · Twoja Historia';
+    document.title = (st.vista === 'logs' ? 'Logs' : 'Pedidos') + ' · Tu Historia';
     if (st.pedidos.length || st.logs.length) render();
   }
 

@@ -1,7 +1,7 @@
-// Twoja Historia (PL) — servidor do funil (Express)
+// Tu Historia (ES) — servidor do funil (Express)
 // Roda local (npm start) e na Vercel (export default app).
 //   GET  /config            preços, pixels e métodos liberados
-//   POST /criar-sessao-pagamento  sessão do Zenith Elements (BLIK, cartão… o que a conta liberar)
+//   POST /criar-sessao-pagamento  sessão do Zenith Elements (cartão e o que mais a conta liberar)
 //   POST /pagamento/vincular      liga o checkout pago ao pedido (conferido na Zenith)
 //   GET  /status/:id        estado do pedido (approved | pending | expired | rejected)
 //   POST /webhooks/zenith   avisos da Zenith (assinados, ou confirmados por consulta se não houver secret)
@@ -22,8 +22,8 @@ const env = process.env;
 
 // ─────────────────────────── Configuração ───────────────────────────
 const PORT          = Number(env.PORT || 3000);
-const PAIS          = 'PL';
-const MOEDA         = 'PLN';
+const PAIS          = 'ES';
+const MOEDA         = 'EUR';
 const ZENITH_ENV    = env.ZENITH_ENV === 'sandbox' ? 'sandbox' : 'production';
 // Opcional. Com secret: valida a assinatura HMAC. Sem secret: o webhook só serve de aviso e o estado
 // é sempre confirmado por consulta autenticada à Zenith (o corpo recebido não é confiável).
@@ -45,21 +45,21 @@ const elementsOrigins = () => lerOrigins(env.ZENITH_ELEMENTS_ORIGIN || 'https://
 const ELEMENTS_SDK = 'https://api.zenithworld.com.br/elements/sdk.js';
 
 const PRODUTO = {
-  nome: 'Twoja Historia',
+  nome: 'Tu Historia',
   imagem: '/img/og-pl.jpg',
 };
-// Preços em grosze (1 zł = 100 gr) — inteiros, sem erro de arredondamento
+// Preços em cêntimos (1 € = 100) — inteiros, sem erro de arredondamento
 const GR = {
-  base: 8490, discount: 4500, colorir: 1290, colorirOriginal: 2490, expressa: 790, expressaOriginal: 1690,
-  extras: 1990, extrasOriginal: 3990, cartinha: 1290,
+  base: 1990, discount: 1000, colorir: 290, colorirOriginal: 590, expressa: 190, expressaOriginal: 390,
+  extras: 490, extrasOriginal: 990, cartinha: 290,
 };
-const zl = gr => gr / 100;
+const emEuros = c => c / 100;
 const PRECOS = {
-  base: zl(GR.base), discount: zl(GR.discount), colorir: zl(GR.colorir), colorirOriginal: zl(GR.colorirOriginal),
-  expressa: zl(GR.expressa), expressaOriginal: zl(GR.expressaOriginal),
+  base: emEuros(GR.base), discount: emEuros(GR.discount), colorir: emEuros(GR.colorir), colorirOriginal: emEuros(GR.colorirOriginal),
+  expressa: emEuros(GR.expressa), expressaOriginal: emEuros(GR.expressaOriginal),
 };
-const ORDER_BUMP = { id: 'historinhas-extras', titulo: '+2 dodatkowe, w 100% spersonalizowane bajki', preco: zl(GR.extras), precoOriginal: zl(GR.extrasOriginal) };
-const ORDER_BUMP_CARTINHA = { id: 'list-mikolaja', titulo: 'List od Świętego Mikołaja', preco: zl(GR.cartinha), ativo: true };
+const ORDER_BUMP = { id: 'historinhas-extras', titulo: '+2 cuentos extra, 100 % personalizados', preco: emEuros(GR.extras), precoOriginal: emEuros(GR.extrasOriginal) };
+const ORDER_BUMP_CARTINHA = { id: 'carta-papa-noel', titulo: 'Carta de Papá Noel', preco: emEuros(GR.cartinha), ativo: true };
 
 // ─────────────────────────── Utilitários ───────────────────────────
 const isEmail = v => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(v || ''));
@@ -77,7 +77,7 @@ function normalizarNome(v) {
   return ok ? n : null;
 }
 
-// O total é sempre recalculado aqui (em grosze): o valor enviado pelo browser é ignorado
+// O total é sempre recalculado aqui (em cêntimos): o valor enviado pelo browser é ignorado
 export function calcularTotalGr({ quizData = {}, obExtras, obCartinha, addon_colorir, addon_expressa }) {
   let t = GR.base;
   if (quizData.has_discount === 'Sim') t -= GR.discount;
@@ -219,7 +219,7 @@ async function registrarFalha(req, tipo, dados = {}) {
 }
 
 // ─────────────────────────── Zenith: catálogo e estado ───────────────────────────
-// Métodos liberados para a conta (PL/PLN/ambiente), consultados em runtime com cache de 10 min.
+// Métodos liberados para a conta (ES/EUR/ambiente), consultados em runtime com cache de 10 min.
 let catalogoCache = { ate: 0, dados: null };
 async function catalogo() {
   if (catalogoCache.dados && catalogoCache.ate > Date.now()) return catalogoCache.dados;
@@ -319,7 +319,7 @@ async function metaPurchase(p, req) {
   const user_data = {
     em: [sha256(p.email.trim().toLowerCase())],
     fn: [sha256(fn)], ln: resto.length ? [sha256(resto.join(' '))] : undefined,
-    country: [sha256('pl')],
+    country: [sha256('es')],
     client_ip_address: ip || undefined,
     client_user_agent: ua || undefined,
     fbp: p.fbp || undefined, fbc: p.fbc || undefined,
@@ -460,15 +460,15 @@ app.get('/config', async (req, res) => {
 });
 
 const MSG = {
-  email: 'Podaj poprawny adres e-mail.',
-  nome: 'Podaj imię i nazwisko (np. Anna Kowalska).',
-  rede: 'Nie udało się połączyć z systemem płatności. Spróbuj ponownie — nie pobierzemy opłaty dwa razy.',
-  geral: 'Nie udało się utworzyć płatności. Spróbuj ponownie.',
-  indisponivelPg: 'Płatność jest chwilowo niedostępna. Spróbuj ponownie za chwilę.',
+  email: 'Introduce un correo válido.',
+  nome: 'Introduce tu nombre y apellidos (p. ej. María García).',
+  rede: 'No se pudo conectar con el sistema de pago. Inténtalo de nuevo: no te cobraremos dos veces.',
+  geral: 'No se pudo crear el pago. Inténtalo de nuevo.',
+  indisponivelPg: 'El pago no está disponible en este momento. Inténtalo de nuevo en unos minutos.',
 };
 
 // ─────────────────────────── Pagamento (Zenith Elements) ───────────────────────────
-// O formulário da Zenith mostra os métodos liberados na conta (BLIK, cartão…).
+// O formulário da Zenith mostra os métodos liberados na conta.
 // O browser recebe só elementSessionId, clientToken, elementUrl e expiresAt.
 // Os dados de pagamento ficam nos campos seguros da Zenith e nunca passam por aqui.
 app.post('/criar-sessao-pagamento', async (req, res) => {
@@ -477,7 +477,7 @@ app.post('/criar-sessao-pagamento', async (req, res) => {
   const quizData = typeof b.quizData === 'object' && b.quizData ? b.quizData : {};
   const flags = { obExtras: !!b.obExtras, obCartinha: !!b.obCartinha, addon_colorir: !!b.addon_colorir, addon_expressa: !!b.addon_expressa };
   const amount = calcularTotalGr({ quizData, ...flags });
-  const total = zl(amount);
+  const total = emEuros(amount);
   const email = String(b.email || '').trim().toLowerCase();
   const nome = normalizarNome(b.nome);
   const intentId = String(b.intentId || '');
@@ -505,7 +505,7 @@ app.post('/criar-sessao-pagamento', async (req, res) => {
 
   // Uma sessão por tentativa: o mesmo intentId (retry) devolve a mesma sessão enquanto não expirar
   let intent = intentR.status === 'fulfilled' ? intentR.value : null;
-  const novaRef = () => 'sh-pl-' + Date.now().toString(36) + '-' + crypto.randomBytes(3).toString('hex');
+  const novaRef = () => 'sh-es-' + Date.now().toString(36) + '-' + crypto.randomBytes(3).toString('hex');
   const assinatura = sha256(JSON.stringify([amount, email, nome, origin]));
   if (intent && intent.hash !== assinatura) return res.status(409).json({ code: 'INTENCAO_ALTERADA', erro: MSG.geral });
   if (intent?.sessao && Date.parse(intent.sessao.expiresAt || 0) > Date.now() + 60e3) return res.json(intent.sessao);
@@ -554,7 +554,7 @@ app.post('/criar-sessao-pagamento', async (req, res) => {
     ...flags, quizData, utms: b.utms || {}, fbp: b.fbp || null, fbc: b.fbc || null, criadoEm: new Date().toISOString(),
     ip: clientIp(req) || null, ua: corta(req.get('user-agent'), 300) || null, pagina: corta(req.get('referer'), 300) || null,
   };
-  const extras = [flags.addon_colorir && 'Kolorowanka', flags.addon_expressa && 'Ekspres', flags.obExtras && '+2 bajki', flags.obCartinha && 'List'].filter(Boolean).join(', ');
+  const extras = [flags.addon_colorir && 'Colorir', flags.addon_expressa && 'Expressa', flags.obExtras && '+2 Histórias', flags.obCartinha && 'Cartinha'].filter(Boolean).join(', ');
   // grava o pedido, a sessão e o log de uma vez (em paralelo)
   await comTimeout(Promise.all([
     store.salvar(pedido).catch(e => log('[pedidos] ERRO ao guardar:', e.message, pedido.id)),
@@ -681,7 +681,7 @@ async function conferirPendentes() {
     try {
       const pedido = await store.get(id);
       // pedidos de outra moeda (dados antigos no banco) não são consultados na Zenith
-      if (!pedido || pedido.currency !== MOEDA) return store.encerrar(id, 'expired');
+      if (!pedido || pedido.currency !== MOEDA || !ehSessao(pedido)) return store.encerrar(id, 'expired');
       if (ehSessao(pedido) && !pedido.checkoutId && Date.now() - criado > 3600e3) return store.encerrar(id, 'expired');
       const s = await consultarCheckout(pedido);
       if (s === 'pending' && Date.now() - criado > 2 * 86400 * 1000) return store.encerrar(id, 'expired');
@@ -708,8 +708,9 @@ app.get('/api/admin/pedidos', exigeSessao, async (req, res) => {
       } catch (e) { zen.erro = [e.http && 'HTTP ' + e.http, e.code, e.message].filter(Boolean).join(' · '); }
     }
     const [gerados, falhas, logs] = await Promise.all([store.listar('gerados'), store.falhas(), store.logs()]);
-    // só os registos deste site (PLN / PL); dados antigos de outro mercado ficam no banco, fora do painel
-    const pedidos = gerados.filter(p => p.currency === MOEDA).map(({ fbp, fbc, ip, ua, pagina, ...p }) => p);
+    // só os registos deste site (ES / EUR, pela Zenith); pedidos antigos de Portugal (EUR, MB WAY)
+    // e da Polónia (PLN) ficam no banco, fora do painel
+    const pedidos = gerados.filter(p => p.currency === MOEDA && ehSessao(p) && String(p.id).startsWith('sh-es-')).map(({ fbp, fbc, ip, ua, pagina, ...p }) => p);
     res.json({ pedidos, falhas: falhas.filter(f => f.pais === PAIS).map(({ ip, ...f }) => f), logs: logs.filter(l => l.pais === PAIS), moeda: MOEDA, zenith: zen });
   } catch (e) {
     log('[admin] erro', e.message);
@@ -730,7 +731,7 @@ export default app;
 // Local: sobe o servidor. Na Vercel (ou nos testes) quem chama o app é a plataforma.
 if (!env.VERCEL && !env.SEM_LISTEN) {
   app.listen(PORT, () => {
-    log(`Twoja Historia (PL) em http://localhost:${PORT}`);
+    log(`Tu Historia (ES) em http://localhost:${PORT}`);
     log(`Zenith ${ZENITH_ENV}${TEM_ZENITH ? '' : ' — FALTA ZENITH_PUBLIC_KEY / ZENITH_SECRET_KEY'}`);
     log(`Pedidos: ${REDIS_URL ? 'Upstash Redis' : 'arquivo local ' + (env.DATA_FILE || 'data/pedidos.json')}`);
     log(webhookSecret() ? 'Webhook: assinatura HMAC validada' : 'Webhook: sem secret — cada aviso é confirmado por consulta à Zenith');

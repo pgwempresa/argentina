@@ -9,14 +9,14 @@ import os from 'node:os';
 import path from 'node:path';
 
 // ── Zenith falsa ──
-const zen = { checkouts: new Map(), estado: {}, sessoes: [], originsZenith: [], modoSessao: 'ok', metodos: ['blik', 'card'] };
+const zen = { checkouts: new Map(), estado: {}, sessoes: [], originsZenith: [], modoSessao: 'ok', metodos: ['card'] };
 const realFetch = globalThis.fetch;
 const json = (s, o) => new Response(JSON.stringify(o), { status: s, headers: { 'content-type': 'application/json' } });
 globalThis.fetch = async (url, opt = {}) => {
   url = String(url);
   if (!url.startsWith('https://api.zenithworld.com.br')) return realFetch(url, opt);
   assert.ok(opt.headers['X-API-Key'] && opt.headers['X-API-Secret'], 'credenciais em falta');
-  if (url.includes('/integrations/payment-methods')) return json(200, { country: 'PL', currency: 'PLN', items: zen.metodos.map(code => ({ code, category: code === 'card' ? 'card' : 'instant' })), conflicts: [] });
+  if (url.includes('/integrations/payment-methods')) return json(200, { country: 'ES', currency: 'EUR', items: zen.metodos.map(code => ({ code, category: code === 'card' ? 'card' : 'instant' })), conflicts: [] });
   if (url.endsWith('/elements/sessions')) {
     const b = JSON.parse(opt.body);
     zen.sessoes.push(b);
@@ -44,13 +44,13 @@ process.env.ZENITH_ELEMENTS_ORIGIN = B; zen.originsZenith = [B];
 test.after(() => { srv.close(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 const post = (rota, corpo) => realFetch(B + rota, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corpo) });
-const sessao = (extra = {}) => post('/criar-sessao-pagamento', { intentId: 'intent_' + crypto.randomUUID(), email: 'anna.kowalska@gmail.com', nome: 'Anna Kowalska', quizData: { child_name_full: 'Zosia', has_discount: 'Sim' }, obCartinha: true, ...extra });
+const sessao = (extra = {}) => post('/criar-sessao-pagamento', { intentId: 'intent_' + crypto.randomUUID(), email: 'maria.garcia@gmail.com', nome: 'María García', quizData: { child_name_full: 'Lucía', has_discount: 'Sim' }, obCartinha: true, ...extra });
 const status = async ref => (await (await realFetch(B + '/status/' + ref)).json()).status;
 const db = () => JSON.parse(fs.readFileSync(process.env.DATA_FILE, 'utf8'));
 // checkout que a Zenith cria quando o cliente paga no formulário
-const pagoNoFormulario = (ref, amount, { estado = 'succeeded', metodo = 'blik' } = {}) => {
+const pagoNoFormulario = (ref, amount, { estado = 'succeeded', metodo = 'card' } = {}) => {
   const id = 'checkout_' + crypto.randomBytes(4).toString('hex');
-  zen.checkouts.set(id, { checkout: { id, referenceId: ref, amount, currency: 'PLN', status: estado }, metodo }); zen.estado[id] = estado;
+  zen.checkouts.set(id, { checkout: { id, referenceId: ref, amount, currency: 'EUR', status: estado }, metodo }); zen.estado[id] = estado;
   return id;
 };
 const webhook = (tipo, data, { secret = 'whsec_teste', ts = String(Math.floor(Date.now() / 1000)), id = 'evt_' + crypto.randomUUID(), rota = '/webhooks/zenith' } = {}) => {
@@ -63,12 +63,12 @@ test('sucesso: sessão com o total do servidor (grosze), origin autorizada e só
   const r = await sessao({ total: 1 });
   const d = await r.json();
   assert.equal(r.status, 200);
-  assert.equal(d.total, 52.80); // 84,90 − 45,00 + 12,90
+  assert.equal(d.total, 12.80); // 19,90 − 10,00 + 2,90
   assert.equal(d.origin, B);
   assert.ok(d.elementSessionId && d.clientToken && d.elementUrl.startsWith('https://'));
   const s = zen.sessoes.at(-1);
-  assert.equal(s.amount, 5280); assert.equal(s.currency, 'PLN'); assert.equal(s.country, 'PL'); assert.equal(s.origin, B);
-  assert.equal(s.customerName, 'Anna Kowalska'); assert.equal(s.customerEmail, 'anna.kowalska@gmail.com');
+  assert.equal(s.amount, 1280); assert.equal(s.currency, 'EUR'); assert.equal(s.country, 'ES'); assert.equal(s.origin, B);
+  assert.equal(s.customerName, 'María García'); assert.equal(s.customerEmail, 'maria.garcia@gmail.com');
   assert.equal(db().pedidos[d.reference].metodo, 'elements');
 });
 
@@ -93,7 +93,7 @@ test('sem nenhum método liberado na conta: 422 e não abre sessão', async () =
   const login = await post('/api/admin/login', { senha: 'segredo' });
   await realFetch(B + '/api/admin/pedidos', { headers: { cookie: (login.headers.get('set-cookie') || '').split(';')[0] } });
   const r = await sessao();
-  zen.metodos = ['blik', 'card'];
+  zen.metodos = ['card'];
   await realFetch(B + '/api/admin/pedidos', { headers: { cookie: (login.headers.get('set-cookie') || '').split(';')[0] } });
   assert.equal(r.status, 422);
   assert.equal(zen.sessoes.length, antes);
@@ -153,24 +153,24 @@ test('timeout persistente: INCERTO; o retry do cliente reaproveita a referência
 
 test('checkout com outra referência não é ligado ao pedido', async () => {
   const d = await (await sessao()).json();
-  const alheio = pagoNoFormulario('outra-referencia', 5280);
+  const alheio = pagoNoFormulario('outra-referencia', 1280);
   assert.equal((await (await post('/pagamento/vincular', { reference: d.reference, checkoutId: alheio })).json()).ligado, false);
   assert.equal(await status(d.reference), 'pending');
 });
 
-test('pago com BLIK no formulário: ligado + consulta succeeded → pago, com o método guardado', async () => {
+test('pago com cartão no formulário: ligado + consulta succeeded → pago, com o método guardado', async () => {
   const d = await (await sessao()).json();
-  const ck = pagoNoFormulario(d.reference, 5280, { metodo: 'blik' });
+  const ck = pagoNoFormulario(d.reference, 1280, { metodo: 'card' });
   assert.equal((await (await post('/pagamento/vincular', { reference: d.reference, checkoutId: ck })).json()).ligado, true);
   assert.equal(await status(d.reference), 'approved');
-  assert.equal(db().pedidos[d.reference].metodoPago, 'blik');
+  assert.equal(db().pedidos[d.reference].metodoPago, 'card');
 });
 
-test('BLIK por redirecionamento: o cliente não volta ao site, o webhook conta como pagamento gerado e pago', async () => {
+test('pagamento por redirecionamento (banco): o cliente não volta ao site, o webhook conta como pagamento gerado e pago', async () => {
   const d = await (await sessao()).json();
-  const ck = pagoNoFormulario(d.reference, 5280, { estado: 'pending', metodo: 'blik' });
+  const ck = pagoNoFormulario(d.reference, 1280, { estado: 'pending', metodo: 'card' });
   // nenhum /pagamento/vincular: o cliente foi para o banco e fechou a página
-  const dados = { checkoutId: ck, referenceId: d.reference, amount: 5280, currency: 'PLN', status: 'captured' };
+  const dados = { checkoutId: ck, referenceId: d.reference, amount: 1280, currency: 'EUR', status: 'captured' };
   assert.equal((await webhook('payment.captured', dados)).status, 200);
   const p = db().pedidos[d.reference];
   assert.equal(p.status, 'pago');
@@ -183,7 +183,7 @@ test('BLIK por redirecionamento: o cliente não volta ao site, o webhook conta c
   assert.equal(db().logs.filter(l => l.tipo === 'pagamento_gerado' && l.pedido === d.reference).length, 1);
 });
 
-test('BLIK enviado sem id do checkout: conta como pagamento gerado (uma vez), continua pendente', async () => {
+test('pagamento enviado sem id do checkout: conta como pagamento gerado (uma vez), continua pendente', async () => {
   const d = await (await sessao()).json();
   await post('/pagamento/vincular', { reference: d.reference });
   await post('/pagamento/vincular', { reference: d.reference });
@@ -192,21 +192,21 @@ test('BLIK enviado sem id do checkout: conta como pagamento gerado (uma vez), co
   assert.equal(await status(d.reference), 'pending');
 });
 
-test('BLIK recusado no banco: o motivo da Zenith fica no pedido e no registo', async () => {
+test('pagamento recusado no banco: o motivo da Zenith fica no pedido e no registo', async () => {
   const d = await (await sessao()).json();
-  const ck = pagoNoFormulario(d.reference, 5280, { estado: 'failed', metodo: 'blik' });
-  zen.motivo = { [ck]: { failureCode: 'BLIK_CODE_EXPIRED', failureMessage: 'Kod BLIK wygasł' } };
+  const ck = pagoNoFormulario(d.reference, 1280, { estado: 'failed', metodo: 'card' });
+  zen.motivo = { [ck]: { failureCode: 'CARD_DECLINED', failureMessage: 'Tarjeta rechazada' } };
   await post('/pagamento/vincular', { reference: d.reference, checkoutId: ck });
   assert.equal(await status(d.reference), 'rejected');
-  assert.equal(db().pedidos[d.reference].motivoFalha.codigo, 'BLIK_CODE_EXPIRED');
+  assert.equal(db().pedidos[d.reference].motivoFalha.codigo, 'CARD_DECLINED');
   const l = db().logs.find(x => x.tipo === 'pagamento_recusado' && x.pedido === d.reference);
-  assert.equal(l.codigo, 'BLIK_CODE_EXPIRED');
+  assert.equal(l.codigo, 'CARD_DECLINED');
 });
 
 test('webhook: assinatura inválida ou antiga → 401 e não marca pago', async () => {
   const d = await (await sessao()).json();
-  const ck = pagoNoFormulario(d.reference, 5280, { estado: 'pending' });
-  const dados = { checkoutId: ck, referenceId: d.reference, amount: 5280, currency: 'PLN', status: 'captured' };
+  const ck = pagoNoFormulario(d.reference, 1280, { estado: 'pending' });
+  const dados = { checkoutId: ck, referenceId: d.reference, amount: 1280, currency: 'EUR', status: 'captured' };
   assert.equal((await webhook('payment.captured', dados, { secret: 'errado' })).status, 401);
   assert.equal((await webhook('payment.captured', dados, { ts: String(Math.floor(Date.now() / 1000) - 400) })).status, 401);
   assert.equal(await status(d.reference), 'pending');
@@ -214,9 +214,9 @@ test('webhook: assinatura inválida ou antiga → 401 e não marca pago', async 
 
 test('webhook válido marca pago (pela referência); repetido é aceite sem processar de novo', async () => {
   const d = await (await sessao()).json();
-  const ck = pagoNoFormulario(d.reference, 5280, { estado: 'pending' });
+  const ck = pagoNoFormulario(d.reference, 1280, { estado: 'pending' });
   const id = 'evt_' + crypto.randomUUID();
-  const dados = { checkoutId: ck, referenceId: d.reference, amount: 5280, currency: 'PLN', status: 'captured' };
+  const dados = { checkoutId: ck, referenceId: d.reference, amount: 1280, currency: 'EUR', status: 'captured' };
   assert.equal((await webhook('payment.captured', dados, { id })).status, 200);
   assert.equal((await webhook('payment.captured', dados, { id })).status, 200);
   assert.equal(await status(d.reference), 'approved');
@@ -225,14 +225,14 @@ test('webhook válido marca pago (pela referência); repetido é aceite sem proc
 
 test('webhook com valor diferente do pedido é ignorado', async () => {
   const d = await (await sessao()).json();
-  const ck = pagoNoFormulario(d.reference, 5280, { estado: 'pending' });
-  assert.equal((await webhook('payment.captured', { checkoutId: ck, referenceId: d.reference, amount: 1, currency: 'PLN', status: 'captured' })).status, 200);
+  const ck = pagoNoFormulario(d.reference, 1280, { estado: 'pending' });
+  assert.equal((await webhook('payment.captured', { checkoutId: ck, referenceId: d.reference, amount: 1, currency: 'EUR', status: 'captured' })).status, 200);
   assert.equal(await status(d.reference), 'pending');
 });
 
 test('sem secret: webhook falso dizendo "pago" NÃO marca pago (a Zenith ainda diz pending)', async () => {
   const d = await (await sessao()).json();
-  const ck = pagoNoFormulario(d.reference, 5280, { estado: 'pending' });
+  const ck = pagoNoFormulario(d.reference, 1280, { estado: 'pending' });
   const antes = process.env.ZENITH_WEBHOOK_SECRET; delete process.env.ZENITH_WEBHOOK_SECRET;
   try {
     const r = await post('/webhooks/zenith', { id: 'evt_falso', type: 'payment.captured', data: { checkoutId: ck, referenceId: d.reference, status: 'captured' } });
@@ -243,7 +243,7 @@ test('sem secret: webhook falso dizendo "pago" NÃO marca pago (a Zenith ainda d
 
 test('sem secret: webhook confirma quando a Zenith, consultada, diz succeeded', async () => {
   const d = await (await sessao()).json();
-  const ck = pagoNoFormulario(d.reference, 5280);
+  const ck = pagoNoFormulario(d.reference, 1280);
   const antes = process.env.ZENITH_WEBHOOK_SECRET; delete process.env.ZENITH_WEBHOOK_SECRET;
   try {
     assert.equal((await post('/webhooks/zenith', { type: 'payment.captured', data: { checkoutId: ck, referenceId: d.reference } })).status, 200);
