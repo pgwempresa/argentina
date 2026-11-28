@@ -27,7 +27,7 @@ globalThis.fetch = async (url, opt = {}) => {
     return json(200, { elementSessionId: 'es_' + b.referenceId, clientToken: 'ct_x', elementUrl: 'https://api.zenithworld.com.br/elements/frame', sdkUrl: 'https://api.zenithworld.com.br/elements/sdk.js', expiresAt: new Date(Date.now() + 15 * 60e3).toISOString() });
   }
   const m = /\/integrations\/checkouts\/([^/?]+)$/.exec(url);
-  if (m) { const r = zen.checkouts.get(m[1]); return r ? json(200, { ...r, payment: { status: zen.estado[m[1]] || 'pending', method: r.metodo } }) : json(404, {}); }
+  if (m) { const r = zen.checkouts.get(m[1]); return r ? json(200, { ...r, payment: { status: zen.estado[m[1]] || 'pending', method: r.metodo, ...(zen.motivo?.[m[1]] || {}) } }) : json(404, {}); }
   return json(404, {});
 };
 
@@ -190,6 +190,17 @@ test('BLIK enviado sem id do checkout: conta como pagamento gerado (uma vez), co
   assert.equal(db().logs.filter(l => l.tipo === 'pagamento_gerado' && l.pedido === d.reference).length, 1);
   assert.equal(db().pedidos[d.reference].status, 'pendente');
   assert.equal(await status(d.reference), 'pending');
+});
+
+test('BLIK recusado no banco: o motivo da Zenith fica no pedido e no registo', async () => {
+  const d = await (await sessao()).json();
+  const ck = pagoNoFormulario(d.reference, 5280, { estado: 'failed', metodo: 'blik' });
+  zen.motivo = { [ck]: { failureCode: 'BLIK_CODE_EXPIRED', failureMessage: 'Kod BLIK wygasł' } };
+  await post('/pagamento/vincular', { reference: d.reference, checkoutId: ck });
+  assert.equal(await status(d.reference), 'rejected');
+  assert.equal(db().pedidos[d.reference].motivoFalha.codigo, 'BLIK_CODE_EXPIRED');
+  const l = db().logs.find(x => x.tipo === 'pagamento_recusado' && x.pedido === d.reference);
+  assert.equal(l.codigo, 'BLIK_CODE_EXPIRED');
 });
 
 test('webhook: assinatura inválida ou antiga → 401 e não marca pago', async () => {

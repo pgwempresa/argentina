@@ -252,7 +252,7 @@ async function registrarStatus(pedido, status, origem) {
       if (p) { log('[pago]', p.id); await registrarLog('sucesso', 'pagamento_confirmado', { ...resumoPedido(p), origem }); }
     } else if (status === 'expired' || status === 'rejected') {
       const p = await store.encerrar(pedido.id, status);
-      if (p) await registrarLog('aviso', status === 'expired' ? 'pagamento_expirado' : 'pagamento_recusado', { ...resumoPedido(p), origem });
+      if (p) await registrarLog('aviso', status === 'expired' ? 'pagamento_expirado' : 'pagamento_recusado', { ...resumoPedido(p), origem, codigo: p.motivoFalha?.codigo, mensagem: p.motivoFalha?.mensagem });
     } else if (status === 'refunded') {
       if (avisoUmaVez('estorno:' + pedido.id)) await registrarLog('aviso', 'pagamento_estornado', { ...resumoPedido(pedido), origem });
     }
@@ -267,6 +267,12 @@ async function consultarCheckout(pedido) {
   const r = await zenith.checkout(cid);
   const estadoBruto = r.payment?.status || r.checkout?.status;
   let status = mapearEstado(estadoBruto);
+  // motivo da recusa (ex.: PIN errado, BLIK expirado, banco recusou) para o painel
+  const codigo = r.payment?.failureCode || r.checkout?.failureCode, mensagem = r.payment?.failureMessage || r.checkout?.failureMessage;
+  if ((status === 'rejected' || status === 'expired') && (codigo || mensagem) && !pedido.motivoFalha) {
+    pedido.motivoFalha = { codigo: corta(codigo, 80), mensagem: corta(mensagem, 300) };
+    await store.atualizar(pedido).catch(() => {});
+  }
   if (status === 'approved') {
     const div = confere(pedido, r.checkout);
     if (div) {
@@ -402,7 +408,7 @@ async function webhookZenith(req, res) {
       ultimaConsultaWh.set(checkoutId, Date.now());
       if (ultimaConsultaWh.size > 5000) ultimaConsultaWh.clear();
       const status = await consultarCheckout(pedido);
-      await registrarLog('info', 'webhook', { evento: tipo, pedido: pedido.id, status, eventId, mensagem: 'Sem assinatura — estado confirmado por consulta à Zenith' });
+      await registrarLog('info', 'webhook', { evento: tipo, pedido: pedido.id, status, eventId, codigo: corta(d.failureCode, 80), mensagem: 'Sem assinatura — estado confirmado por consulta à Zenith' + (d.failureMessage ? ' · aviso: ' + corta(d.failureMessage, 200) : '') });
       if (status !== 'pending') { cacheStatus(pedido.id, status, 10 * 60e3); await registrarStatus(pedido, status, 'webhook'); }
       return res.sendStatus(200);
     }

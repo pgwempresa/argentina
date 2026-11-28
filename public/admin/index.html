@@ -745,12 +745,13 @@ button{cursor:pointer}
   }
   function secTentativas(p) {
     const ts = p._tentativas || [p], fs = p._falhas || [];
-    if (ts.length < 2 && !fs.length) return '';
+    if (ts.length < 2 && !fs.length && !p.motivoFalha) return '';
     const itens = ts.map((x, i) => {
       const erros = fs.filter(f => f.pedido && (f.pedido === x.reference || f.pedido === x.id));
       const est = x.status === 'pago' ? 'Pago' : (x.checkoutId || x.metodoPago || x.metaEnviado) ? `Pagamento iniciado (${metodoTxt(x)})` : erros.length ? 'Falhou no formulário' : x.id === ts[ts.length - 1].id ? 'Formulário aberto' : 'Formulário reaberto sem pagar';
       return `<li style="margin:0 0 10px"><strong class="num">${esc(fHoraSeg.format(new Date(x.criadoEm)))}</strong> · Tentativa ${i + 1} · ${esc(est)}${x.status !== 'pago' && x.status !== 'pendente' ? ' · ' + esc(ESTADO[x.status] || x.status) : ''}
         ${erros.map(f => `<div style="margin-top:4px;color:var(--ink-2)"><span class="cod">${esc(f.codigo || 'sem código')}</span> ${esc(f.mensagem || '')}</div>`).join('')}
+        ${x.motivoFalha ? `<div style="margin-top:4px;color:var(--ink-2)">Banco: <span class="cod">${esc(x.motivoFalha.codigo || 'sem código')}</span> ${esc(x.motivoFalha.mensagem || '')}</div>` : ''}
         <div class="t2 num" style="font-size:11.5px">${esc(x.reference || x.id)}</div></li>`;
     }).join('');
     const soltos = fs.filter(f => !f.pedido).map(f => `<li style="margin:0 0 10px"><strong class="num">${esc(fHoraSeg.format(new Date(f.em)))}</strong> · ${esc(TIPO_FALHA[f.tipo] || f.tipo)}<div style="margin-top:4px;color:var(--ink-2)">${esc(f.mensagem || '')}</div></li>`).join('');
