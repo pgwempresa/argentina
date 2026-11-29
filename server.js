@@ -280,8 +280,8 @@ async function registrarStatus(pedido, status, origem, req) {
       }
     } else if (status === 'expired' || status === 'rejected') {
       const p = await store.encerrar(pedido.id, status);
-      if (p) await Promise.all([registrarLog('aviso', status === 'expired' ? 'pagamento_expirado' : 'pagamento_recusado', { ...resumoPedido(p), metodo: p.metodo, origem, codigo: p.motivoFalha?.codigo, mensagem: p.motivoFalha?.mensagem }),
-        utmify(p, 'refused')]); // pendente que venceu/foi recusado não fica pendente para sempre na UTMify
+      // na UTMify continua pendente (o dono só quer pendente e aprovado)
+      if (p) await registrarLog('aviso', status === 'expired' ? 'pagamento_expirado' : 'pagamento_recusado', { ...resumoPedido(p), metodo: p.metodo, origem, codigo: p.motivoFalha?.codigo, mensagem: p.motivoFalha?.mensagem });
     } else if (status === 'refunded') {
       if (avisoUmaVez('estorno:' + pedido.id)) await Promise.all([registrarLog('aviso', 'pagamento_estornado', { ...resumoPedido(pedido), metodo: pedido.metodo, origem }), utmify(pedido, 'refunded')]);
     }
@@ -291,7 +291,9 @@ async function registrarStatus(pedido, status, origem, req) {
 // Consulta autenticada (servidor → XPag/Stripe). Devolve { status, instrucao? }.
 async function consultarPedido(pedido) {
   if (ehXPag(pedido.metodo)) {
-    const r = await xpag.consultar(pedido.xpagRequest ? { request_number: pedido.xpagRequest } : { external_id: pedido.reference });
+    let r = await xpag.consultar(pedido.xpagRequest ? { request_number: pedido.xpagRequest } : { external_id: pedido.reference });
+    // busca por external_id devolve uma lista { count, payments: [...] }
+    if (Array.isArray(r.payments)) r = r.payments.find(x => x.external_id === pedido.reference) || r.payments[0] || {};
     // ARS é assíncrono: o CVU pode chegar só na consulta (awaiting_instruction: false)
     if (!pedido.instrucao) {
       const instr = instrucaoPagamento(r);
@@ -393,12 +395,11 @@ function produtosDoPedido(p) {
   return itens;
 }
 // Envia (ou atualiza) a venda na UTMify com o status REAL, uma vez por status. Nunca trava o checkout.
-//   gerada → waiting_payment · confirmada → paid · venceu/recusada → refused · estorno → refunded
-// Transições permitidas (nunca volta de aprovada para pendente; recusada só se estava pendente):
+//   Só dois status (pedido do dono): gerada → pendente (waiting_payment) · confirmada → aprovada (paid).
+//   Venceu sem pagar continua pendente. Exceção: estorno de uma venda aprovada → refunded.
 const UTMIFY_DE = {
   waiting_payment: [undefined],
-  paid: [undefined, 'waiting_payment', 'refused'],      // pagamento que chega depois de vencer também vale
-  refused: ['waiting_payment'],
+  paid: [undefined, 'waiting_payment'],                 // pagamento que chega depois de vencer também vale
   refunded: ['paid'], chargedback: ['paid', 'refunded'],
 };
 async function utmify(pedido, status) {

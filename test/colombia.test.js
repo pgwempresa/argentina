@@ -151,13 +151,13 @@ test('UTMify com status real: Bre-B gerado = pendente; confirmado = aprovado (um
   assert.equal(db().pedidos[d.reference].status, 'pago');
 });
 
-test('UTMify: Bre-B que vence sem pagar passa de pendente para recusado', async () => {
+test('UTMify: Bre-B que vence sem pagar continua pendente (só pendente e aprovado)', async () => {
   const d = await (await iniciar({ metodo: 'breb' })).json();
   await espera(120);
   const raw = JSON.stringify({ type: 'cashin', status: 'expired', amount: 11900, currency: 'COP', external_id: d.reference, e2e: 'E-co-exp', method: 'BREB' });
   await realFetch(B + '/webhooks/xpag', { method: 'POST', headers: { 'content-type': 'application/json', 'X-Webhook-Signature': crypto.createHmac('sha256', XSECRET).update(raw).digest('hex') }, body: raw });
   await espera(120);
-  assert.deepEqual(ut.filter(x => x.orderId === d.reference).map(x => x.status), ['waiting_payment', 'refused']);
+  assert.deepEqual(ut.filter(x => x.orderId === d.reference).map(x => x.status), ['waiting_payment']);
 });
 
 test('cartão: só conta como venda quando a Stripe aprova (não ao abrir o pagamento)', async () => {
