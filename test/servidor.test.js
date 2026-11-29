@@ -56,7 +56,7 @@ globalThis.fetch = async (url, opt = {}) => {
     }
     const m = /\/payment_intents\/(pi_[a-z0-9]+)$/.exec(url);
     if (m) return sp.pis.get(m[1]) ? json(200, sp.pis.get(m[1])) : json(404, { error: { message: 'no such', code: 'resource_missing' } });
-    if (url.endsWith('/account')) return json(200, { id: 'acct_teste', country: 'US' });
+    if (url.includes('/payment_intents?limit=1')) return json(200, { object: 'list', data: [] });
     return json(404, { error: { message: 'x' } });
   }
   return realFetch(url, opt);

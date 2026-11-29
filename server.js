@@ -744,7 +744,7 @@ async function diagnostico() {
     if (e.http === 404 || /not_found|deposit_not_found|missing_reference/.test(e.code || '')) return;
     xp.erro = [e.http && 'HTTP ' + e.http, e.code, e.message].filter(Boolean).join(' · ');
   }));
-  if (STRIPE_SK) tarefas.push(stripe.conta().then(a => { st.conta = corta(a.settings?.dashboard?.display_name || a.business_profile?.name || a.id, 80); st.pais = a.country; },
+  if (STRIPE_SK) tarefas.push(stripe.conta().then(() => { st.conta = /^rk_/.test(STRIPE_SK) ? 'chave restrita' : 'chave secreta'; },
     e => { st.erro = [e.http && 'HTTP ' + e.http, e.code, e.message].filter(Boolean).join(' · '); }));
   if (STRIPE_SK && !/^pk_/.test(STRIPE_PK)) st.erro = 'Falta STRIPE_PUBLISHABLE_KEY (pk_…)';
   await comTimeout(Promise.all(tarefas), 6000);

@@ -58,8 +58,9 @@ export function criarStripe(cfg) {
   return {
     criarPaymentIntent: (dados, idempotencyKey) => pedido('POST', '/payment_intents', { body: dados, idempotencyKey }),
     paymentIntent: id => pedido('GET', '/payment_intents/' + encodeURIComponent(id)),
-    /** só para o diagnóstico do /admin: confirma que a chave funciona */
-    conta: () => pedido('GET', '/account'),
+    /** só para o diagnóstico do /admin: confirma que a chave funciona.
+     *  Usa Payment Intents (a única permissão que uma chave restrita rk_ precisa ter: Escrever). */
+    conta: () => pedido('GET', '/payment_intents?limit=1'),
   };
 }
 
