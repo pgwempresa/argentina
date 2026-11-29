@@ -1,12 +1,12 @@
-// Tu Historia (ES) — servidor do funil (Express)
+// Tu Historia (AR) — servidor do funil (Express)
 // Roda local (npm start) e na Vercel (export default app).
-//   GET  /config            preços, pixels e métodos liberados
-//   POST /criar-sessao-pagamento  sessão do Zenith Elements (cartão e o que mais a conta liberar)
-//   POST /pagamento/vincular      liga o checkout pago ao pedido (conferido na Zenith)
-//   GET  /status/:id        estado do pedido (approved | pending | expired | rejected)
-//   POST /webhooks/zenith   avisos da Zenith (assinados, ou confirmados por consulta se não houver secret)
-//   POST /registrar-falha   falhas detetadas na página (lista fechada de campos)
-//   GET  /admin/            painel (public/admin) + /api/admin/* com sessão
+//   GET  /config               preços (ARS), pixels e métodos ligados
+//   POST /pagamento/iniciar    transferência (XPag: CVU) ou cartão (Stripe: PaymentIntent)
+//   GET  /status/:id           estado do pedido (approved | pending | expired | rejected) + dados da transferência
+//   POST /webhooks/xpag        avisos da XPag (assinatura HMAC; sem assinatura válida → confirmado por consulta)
+//   POST /webhooks/stripe      avisos da Stripe (Stripe-Signature; sem secret → confirmado por consulta)
+//   POST /registrar-falha      falhas detetadas na página (lista fechada de campos)
+//   GET  /admin/               painel (public/admin) + /api/admin/* com sessão
 // Os arquivos de /public são servidos pelo express.static localmente e pela CDN da Vercel.
 
 import 'dotenv/config';
@@ -15,19 +15,16 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { criarZenith, validarWebhook, mapearEstado, ZenithError, escolherOrigin, lerOrigins } from './zenith.js';
+import { criarXPag, XPagError, XPAG_SANDBOX, validarAssinaturaXPag, mapearEstadoXPag, instrucaoTransferencia, cuitValido } from './xpag.js';
+import { criarStripe, validarWebhookStripe, mapearEstadoStripe } from './stripe.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const env = process.env;
 
 // ─────────────────────────── Configuração ───────────────────────────
 const PORT          = Number(env.PORT || 3000);
-const PAIS          = 'ES';
-const MOEDA         = 'EUR';
-const ZENITH_ENV    = env.ZENITH_ENV === 'sandbox' ? 'sandbox' : 'production';
-// Opcional. Com secret: valida a assinatura HMAC. Sem secret: o webhook só serve de aviso e o estado
-// é sempre confirmado por consulta autenticada à Zenith (o corpo recebido não é confiável).
-const webhookSecret = () => env.ZENITH_WEBHOOK_SECRET || '';
+const PAIS          = 'AR';
+const MOEDA         = 'ARS';
 const PIXEL_ID      = '1594585312427182';        // Meta
 const TIKTOK_PIXEL  = 'DC26VD3C77U8S1HK5NHG';    // TikTok
 const META_TOKEN    = env.META_TOKEN || '';      // token da API de Conversões (opcional)
@@ -37,29 +34,40 @@ const KV_PREFIXO    = Object.keys(env).find(k => k.endsWith('KV_REST_API_URL') &
 const REDIS_URL     = (KV_PREFIXO != null ? env[KV_PREFIXO + 'KV_REST_API_URL'] : env.UPSTASH_REDIS_REST_URL) || '';
 const REDIS_TOKEN   = (KV_PREFIXO != null ? env[KV_PREFIXO + 'KV_REST_API_TOKEN'] : env.UPSTASH_REDIS_REST_TOKEN) || '';
 
-// Credenciais só do ambiente, nunca no código nem nos logs
-const zenith = criarZenith({ publicKey: env.ZENITH_PUBLIC_KEY || '', secretKey: env.ZENITH_SECRET_KEY || '', timeoutMs: 20000 });
-const TEM_ZENITH = !!(env.ZENITH_PUBLIC_KEY && env.ZENITH_SECRET_KEY);
-// Zenith Elements: origins HTTPS exatas autorizadas no painel Zenith (separadas por vírgula)
-const elementsOrigins = () => lerOrigins(env.ZENITH_ELEMENTS_ORIGIN || 'https://twojahistoria.vercel.app');
-const ELEMENTS_SDK = 'https://api.zenithworld.com.br/elements/sdk.js';
+// XPag (transferência). XPAG_ENV=sandbox usa as credenciais públicas de teste da doc.
+const XPAG_ENV      = env.XPAG_ENV === 'sandbox' ? 'sandbox' : 'production';
+const XPAG_ID       = XPAG_ENV === 'sandbox' ? (env.XPAG_CLIENT_ID || XPAG_SANDBOX.clientId) : (env.XPAG_CLIENT_ID || '');
+const XPAG_SECRET   = XPAG_ENV === 'sandbox' ? (env.XPAG_CLIENT_SECRET || XPAG_SANDBOX.clientSecret) : (env.XPAG_CLIENT_SECRET || '');
+const TEM_XPAG      = !!(XPAG_ID && XPAG_SECRET);
+const xpag = criarXPag({ clientId: XPAG_ID, clientSecret: XPAG_SECRET, timeoutMs: 20000 });
+
+// Stripe (cartão)
+const STRIPE_SK     = env.STRIPE_SECRET_KEY || '';
+const STRIPE_PK     = env.STRIPE_PUBLISHABLE_KEY || '';
+const stripeWhSecret = () => env.STRIPE_WEBHOOK_SECRET || '';
+const TEM_STRIPE    = !!(STRIPE_SK && /^pk_/.test(STRIPE_PK));
+const STRIPE_MODO   = /^sk_live_|^rk_live_/.test(STRIPE_SK) ? 'live' : 'test';
+const stripe = criarStripe({ secretKey: STRIPE_SK, timeoutMs: 20000 });
+// Texto na fatura do cartão (máx. 22 caracteres; a Stripe junta ao prefixo da conta)
+const STRIPE_DESCRITOR = (env.STRIPE_DESCRITOR || '').replace(/[^A-Za-z0-9 .-]/g, '').slice(0, 22) || undefined;
 
 const PRODUTO = {
   nome: 'Tu Historia',
   imagem: '/img/og-pl.jpg',
 };
-// Preços em cêntimos (1 € = 100) — inteiros, sem erro de arredondamento
+// Preços em centavos de peso (ARS 1 = 100) — inteiros, sem erro de arredondamento.
+// A Stripe recebe em centavos; a XPag em pesos (centavos / 100).
 const GR = {
-  base: 1990, discount: 1000, colorir: 290, colorirOriginal: 590, expressa: 190, expressaOriginal: 390,
-  extras: 490, extrasOriginal: 990, cartinha: 290,
+  base: 2990000, discount: 1500000, colorir: 390000, colorirOriginal: 790000, expressa: 290000, expressaOriginal: 590000,
+  extras: 690000, extrasOriginal: 1390000, cartinha: 390000,
 };
-const emEuros = c => c / 100;
+const emPesos = c => c / 100;
 const PRECOS = {
-  base: emEuros(GR.base), discount: emEuros(GR.discount), colorir: emEuros(GR.colorir), colorirOriginal: emEuros(GR.colorirOriginal),
-  expressa: emEuros(GR.expressa), expressaOriginal: emEuros(GR.expressaOriginal),
+  base: emPesos(GR.base), discount: emPesos(GR.discount), colorir: emPesos(GR.colorir), colorirOriginal: emPesos(GR.colorirOriginal),
+  expressa: emPesos(GR.expressa), expressaOriginal: emPesos(GR.expressaOriginal),
 };
-const ORDER_BUMP = { id: 'historinhas-extras', titulo: '+2 cuentos extra, 100 % personalizados', preco: emEuros(GR.extras), precoOriginal: emEuros(GR.extrasOriginal) };
-const ORDER_BUMP_CARTINHA = { id: 'carta-papa-noel', titulo: 'Carta de Papá Noel', preco: emEuros(GR.cartinha), ativo: true };
+const ORDER_BUMP = { id: 'historinhas-extras', titulo: '+2 cuentos extra, 100 % personalizados', preco: emPesos(GR.extras), precoOriginal: emPesos(GR.extrasOriginal) };
+const ORDER_BUMP_CARTINHA = { id: 'carta-papa-noel', titulo: 'Carta de Papá Noel', preco: emPesos(GR.cartinha), ativo: true };
 
 // ─────────────────────────── Utilitários ───────────────────────────
 const isEmail = v => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(v || ''));
@@ -68,8 +76,9 @@ const log     = (...a) => console.log(new Date().toISOString(), ...a);
 const comTimeout = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))]);
 const espera  = ms => new Promise(r => setTimeout(r, ms));
 const corta   = (v, n = 160) => v == null ? undefined : String(v).slice(0, n);
+const ID_OK   = v => /^[A-Za-z0-9_-]{6,120}$/.test(String(v || ''));
 
-// Nome e apelido reais (a Zenith recusa nomes de uma palavra, números ou iniciais soltas)
+// Nome e apelido reais (a XPag concilia a transferência pelo nome do titular da conta)
 function normalizarNome(v) {
   const n = String(v || '').normalize('NFC').replace(/\s+/g, ' ').trim();
   const partes = n.split(' ');
@@ -77,7 +86,7 @@ function normalizarNome(v) {
   return ok ? n : null;
 }
 
-// O total é sempre recalculado aqui (em cêntimos): o valor enviado pelo browser é ignorado
+// O total é sempre recalculado aqui (em centavos): o valor enviado pelo browser é ignorado
 export function calcularTotalGr({ quizData = {}, obExtras, obCartinha, addon_colorir, addon_expressa }) {
   let t = GR.base;
   if (quizData.has_discount === 'Sim') t -= GR.discount;
@@ -94,8 +103,9 @@ function clientIp(req) {
 
 // ─────────────────────────── Armazenamento ───────────────────────────
 // Na Vercel: Upstash Redis. Local sem Redis: arquivo data/pedidos.json.
-//   pedido:<id>   JSON do pedido (id = checkout.id da Zenith)
-//   intent:<id>   tentativa de pagamento: Idempotency-Key, payload e resposta (24 h)
+//   pedido:<id>   JSON do pedido (id = reference 'sh-ar-…' = external_id na XPag = metadata.reference na Stripe)
+//   intent:<id>   tentativa de pagamento: dados e resposta (24 h)
+//   pi:<id>       PaymentIntent da Stripe → reference do pedido (30 dias)
 //   evt:<id>      eventos de webhook já processados (30 dias)
 //   gerados / pagos / pendentes   zsets por data
 //   falhas / logs                 listas para o /admin
@@ -138,6 +148,8 @@ function redisStore() {
     async salvarIntent(id, i) { await cmd(['SET', 'intent:' + id, JSON.stringify(i), 'EX', String(86400)]); },
     async eventoVisto(id) { const [v] = await cmd(['EXISTS', 'evt:' + id]); return v === 1; },
     async marcarEvento(id) { await cmd(['SET', 'evt:' + id, '1', 'EX', String(30 * 86400)]); },
+    async ligarPi(pi, ref) { await cmd(['SET', 'pi:' + pi, ref, 'EX', String(30 * 86400)]); },
+    async porPi(pi) { const [v] = await cmd(['GET', 'pi:' + pi]); return v || null; },
     async falha(f) { await cmd(['LPUSH', 'falhas', JSON.stringify(f)], ['LTRIM', 'falhas', '0', '999']); },
     async falhas() { const [l] = await cmd(['LRANGE', 'falhas', '0', '999']); return l.map(v => JSON.parse(v)); },
     async log(e) { await cmd(['LPUSH', 'logs', JSON.stringify(e)], ['LTRIM', 'logs', '0', '1999']); },
@@ -155,7 +167,7 @@ function arquivoStore() {
   const FILE = env.DATA_FILE || path.join(__dirname, 'data', 'pedidos.json');
   let db = {};
   try { db = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { /* primeiro arranque */ }
-  for (const k of ['pedidos', 'gerados', 'pagos', 'pendentes', 'intents', 'eventos']) db[k] ||= {};
+  for (const k of ['pedidos', 'gerados', 'pagos', 'pendentes', 'intents', 'eventos', 'pis']) db[k] ||= {};
   for (const k of ['falhas', 'logs']) db[k] ||= [];
   const gravar = () => { fs.mkdirSync(path.dirname(FILE), { recursive: true }); fs.writeFileSync(FILE, JSON.stringify(db, null, 1)); };
   return {
@@ -181,6 +193,8 @@ function arquivoStore() {
     async salvarIntent(id, i) { db.intents[id] = i; gravar(); },
     async eventoVisto(id) { return !!db.eventos[id]; },
     async marcarEvento(id) { db.eventos[id] = Date.now(); gravar(); },
+    async ligarPi(pi, ref) { db.pis[pi] = ref; gravar(); },
+    async porPi(pi) { return db.pis[pi] || null; },
     async falha(f) { db.falhas.unshift(f); db.falhas = db.falhas.slice(0, 1000); gravar(); },
     async falhas() { return db.falhas; },
     async log(e) { db.logs.unshift(e); db.logs = db.logs.slice(0, 2000); gravar(); },
@@ -197,7 +211,7 @@ async function registrarLog(nivel, tipo, dados = {}) {
   await comTimeout(store.log(e).catch(err => log('[logs] erro ao guardar', err.message)), 3000);
 }
 const resumoPedido = p => p ? {
-  pedido: p.id, reference: p.reference, email: p.email, cliente: p.nome, total: p.total,
+  pedido: p.id, reference: p.reference, email: p.email, cliente: p.nome, total: p.total, metodo: p.metodo,
   crianca: p.quizData?.child_name_full,
 } : {};
 // Evita repetir o mesmo aviso — no máximo 1 por chave por minuto
@@ -218,100 +232,92 @@ async function registrarFalha(req, tipo, dados = {}) {
   ]);
 }
 
-// ─────────────────────────── Zenith: catálogo e estado ───────────────────────────
-// Métodos liberados para a conta (ES/EUR/ambiente), consultados em runtime com cache de 10 min.
-let catalogoCache = { ate: 0, dados: null };
-async function catalogo() {
-  if (catalogoCache.dados && catalogoCache.ate > Date.now()) return catalogoCache.dados;
-  try {
-    const d = await zenith.metodos({ country: PAIS, currency: MOEDA, environment: ZENITH_ENV });
-    catalogoCache = { ate: Date.now() + 10 * 60e3, dados: d };
-    return d;
-  } catch (e) {
-    if (avisoUmaVez('catalogo')) await registrarLog('aviso', 'zenith_catalogo', { http: e.http, codigo: e.code, mensagem: e.message });
-    if (catalogoCache.dados) return catalogoCache.dados; // usa o último conhecido
-    throw e;
-  }
-}
-const metodosLiberados = cat => (Array.isArray(cat?.items) ? cat.items : []).map(i => i.code).filter(Boolean);
+// ─────────────────────────── Estado dos pagamentos ───────────────────────────
+// pedido.metodo: 'transferencia' (XPag, external_id = reference) | 'cartao' (Stripe, metadata.reference)
 
-// O checkout devolvido tem de bater com o pedido guardado antes de liberar qualquer coisa
-function confere(pedido, dados) {
-  if (!pedido || !dados) return 'sem_dados';
-  if (dados.referenceId != null && dados.referenceId !== pedido.reference) return 'referenceId';
-  if (dados.amount != null && Number(dados.amount) !== pedido.amount) return 'amount';
-  if (dados.currency != null && String(dados.currency).toUpperCase() !== pedido.currency) return 'currency';
-  if (pedido.subMerchantId && dados.subMerchantId !== pedido.subMerchantId) return 'subMerchantId';
+// O que a XPag ou a Stripe devolve tem de bater com o pedido guardado antes de liberar qualquer coisa
+function confereXPag(pedido, d) {
+  if (!pedido || !d) return 'sem_dados';
+  if (d.external_id != null && String(d.external_id) !== pedido.reference) return 'external_id';
+  if (d.currency != null && String(d.currency).toUpperCase() !== MOEDA) return 'currency';
+  if (d.amount != null && Math.abs(Number(d.amount) * 100 - pedido.amount) > 1) return 'amount';
+  return null;
+}
+function confereStripe(pedido, pi) {
+  if (!pedido || !pi) return 'sem_dados';
+  if (pi.id !== pedido.stripePi) return 'payment_intent';
+  if (pi.metadata?.reference != null && pi.metadata.reference !== pedido.reference) return 'reference';
+  if (Number(pi.amount) !== pedido.amount) return 'amount';
+  if (String(pi.currency || '').toUpperCase() !== MOEDA) return 'currency';
   return null;
 }
 
-async function registrarStatus(pedido, status, origem) {
+async function registrarStatus(pedido, status, origem, req) {
   try {
     if (status === 'approved') {
       const p = await store.marcarPago(pedido.id);
-      if (p) { log('[pago]', p.id); await registrarLog('sucesso', 'pagamento_confirmado', { ...resumoPedido(p), origem }); }
+      if (p) {
+        log('[pago]', p.id);
+        await Promise.all([registrarLog('sucesso', 'pagamento_confirmado', { ...resumoPedido(p), metodo: p.metodo, origem }), enviarCompra(p, req)]);
+      }
     } else if (status === 'expired' || status === 'rejected') {
       const p = await store.encerrar(pedido.id, status);
-      if (p) await registrarLog('aviso', status === 'expired' ? 'pagamento_expirado' : 'pagamento_recusado', { ...resumoPedido(p), origem, codigo: p.motivoFalha?.codigo, mensagem: p.motivoFalha?.mensagem });
+      if (p) await registrarLog('aviso', status === 'expired' ? 'pagamento_expirado' : 'pagamento_recusado', { ...resumoPedido(p), metodo: p.metodo, origem, codigo: p.motivoFalha?.codigo, mensagem: p.motivoFalha?.mensagem });
     } else if (status === 'refunded') {
-      if (avisoUmaVez('estorno:' + pedido.id)) await registrarLog('aviso', 'pagamento_estornado', { ...resumoPedido(pedido), origem });
+      if (avisoUmaVez('estorno:' + pedido.id)) await registrarLog('aviso', 'pagamento_estornado', { ...resumoPedido(pedido), metodo: pedido.metodo, origem });
     }
   } catch (e) { log('[pedidos] erro ao atualizar', pedido.id, e.message); }
 }
 
-// Consulta autenticada GET /integrations/checkouts/:id (servidor → Zenith)
-const ehSessao = p => p?.metodo === 'elements' || p?.metodo === 'card';
-async function consultarCheckout(pedido) {
-  const cid = pedido.checkoutId || (ehSessao(pedido) ? null : pedido.id);
-  if (!cid) return 'pending'; // sessão ainda sem checkout ligado (cliente não confirmou o pagamento)
-  const r = await zenith.checkout(cid);
-  const estadoBruto = r.payment?.status || r.checkout?.status;
-  let status = mapearEstado(estadoBruto);
-  // motivo da recusa (ex.: PIN errado, BLIK expirado, banco recusou) para o painel
-  const codigo = r.payment?.failureCode || r.checkout?.failureCode, mensagem = r.payment?.failureMessage || r.checkout?.failureMessage;
-  if ((status === 'rejected' || status === 'expired') && (codigo || mensagem) && !pedido.motivoFalha) {
-    pedido.motivoFalha = { codigo: corta(codigo, 80), mensagem: corta(mensagem, 300) };
-    await store.atualizar(pedido).catch(() => {});
-  }
-  if (status === 'approved') {
-    const div = confere(pedido, r.checkout);
-    if (div) {
-      if (avisoUmaVez('div:' + pedido.id)) await registrarLog('erro', 'checkout_divergente', { ...resumoPedido(pedido), campo: div, mensagem: 'Checkout pago não confere com o pedido — não foi liberado' });
-      status = 'pending';
+// Consulta autenticada (servidor → XPag/Stripe). Devolve { status, instrucao? }.
+async function consultarPedido(pedido) {
+  if (pedido.metodo === 'transferencia') {
+    const r = await xpag.consultar(pedido.xpagRequest ? { request_number: pedido.xpagRequest } : { external_id: pedido.reference });
+    // ARS é assíncrono: o CVU pode chegar só na consulta (awaiting_instruction: false)
+    if (!pedido.instrucao) {
+      const instr = instrucaoTransferencia(r);
+      if (instr) { pedido.instrucao = instr; await store.atualizar(pedido).catch(() => {}); }
     }
+    let status = mapearEstadoXPag(r.status);
+    if (status === 'approved') {
+      const div = confereXPag(pedido, r);
+      if (div) {
+        if (avisoUmaVez('div:' + pedido.id)) await registrarLog('erro', 'pagamento_divergente', { ...resumoPedido(pedido), campo: div, mensagem: 'Transferência confirmada não confere com o pedido — não foi liberado' });
+        status = 'pending';
+      }
+    }
+    return { status, instrucao: pedido.instrucao };
   }
-  return status;
-}
-
-// Liga o checkout criado pelo Elements ao pedido. Só aceita se a Zenith, consultada
-// pelo servidor, devolver a mesma referência, valor e moeda do pedido guardado.
-async function vincularCheckout(pedido, checkoutId) {
-  if (pedido.checkoutId) return pedido.checkoutId === checkoutId;
-  if (!/^[A-Za-z0-9_-]{6,120}$/.test(String(checkoutId || ''))) return false;
-  let r;
-  try { r = await zenith.checkout(checkoutId); } catch (e) { log('[elements] vincular falhou', e.message); return false; }
-  const ck = r.checkout || {};
-  const div = ck.referenceId !== pedido.reference ? 'referenceId' : confere(pedido, ck);
-  if (div) {
-    if (avisoUmaVez('vinc:' + pedido.id)) await registrarLog('erro', 'checkout_divergente', { ...resumoPedido(pedido), campo: div, mensagem: 'Checkout não confere com o pedido — não foi ligado' });
-    return false;
+  if (pedido.metodo === 'cartao') {
+    if (!pedido.stripePi) return { status: 'pending' };
+    const pi = await stripe.paymentIntent(pedido.stripePi);
+    let status = mapearEstadoStripe(pi.status);
+    const erro = pi.last_payment_error;
+    if (erro && !pedido.motivoFalha?.codigo) {
+      pedido.motivoFalha = { codigo: corta(erro.decline_code || erro.code, 80), mensagem: corta(erro.message, 300) };
+      await store.atualizar(pedido).catch(() => {});
+    }
+    if (status === 'approved') {
+      const div = confereStripe(pedido, pi);
+      if (div) {
+        if (avisoUmaVez('div:' + pedido.id)) await registrarLog('erro', 'pagamento_divergente', { ...resumoPedido(pedido), campo: div, mensagem: 'Pagamento com cartão não confere com o pedido — não foi liberado' });
+        status = 'pending';
+      }
+    }
+    return { status };
   }
-  pedido.checkoutId = checkoutId;
-  const usado = [r.method?.code, r.payment?.method?.code, r.payment?.method, r.payment?.paymentMethod, r.checkout?.paymentMethod].find(v => typeof v === 'string');
-  if (usado) pedido.metodoPago = usado.toLowerCase();
-  await store.atualizar(pedido);
-  return true;
+  return { status: 'pending' };
 }
 
 // Cache curto do status por pedido: vários polls seguidos geram uma só consulta
 const statusCache = new Map(); // id -> { status, ate }
 function cacheStatus(id, status, ms) {
-  statusCache.set(id, { status, ate: Date.now() + ms });
+  statusCache.set(id, { status, ate: Date.now() + ms, instrucao: statusCache.get(id)?.instrucao });
   if (statusCache.size > 5000) for (const [k, v] of statusCache) if (v.ate < Date.now()) statusCache.delete(k);
 }
 
 // ─────────────────────────── Meta (API de Conversões) ───────────────────────────
-// Pagamento gerado = compra no Facebook. Mesmo eventID do Pixel no browser → conta uma vez só.
+// Pagamento confirmado = compra no Facebook. Mesmo eventID do Pixel no browser → conta uma vez só.
 async function metaPurchase(p, req) {
   if (!META_TOKEN) return;
   const ip = (req && clientIp(req)) || p.ip, ua = (req && req.get('user-agent')) || p.ua, pagina = (req && req.get('referer')) || p.pagina;
@@ -319,7 +325,7 @@ async function metaPurchase(p, req) {
   const user_data = {
     em: [sha256(p.email.trim().toLowerCase())],
     fn: [sha256(fn)], ln: resto.length ? [sha256(resto.join(' '))] : undefined,
-    country: [sha256('es')],
+    country: [sha256('ar')],
     client_ip_address: ip || undefined,
     client_user_agent: ua || undefined,
     fbp: p.fbp || undefined, fbc: p.fbc || undefined,
@@ -346,18 +352,13 @@ async function metaPurchase(p, req) {
   }
 }
 
-// Pagamento gerado (BLIK enviado / cartão confirmado): log + compra na Meta, uma vez por pedido.
-// Vem do browser (/pagamento/vincular) ou do webhook — no BLIK o cliente sai do site para o banco
-// e pode não voltar, então o webhook também conta.
-async function marcarGerado(pedido, req, origem) {
-  if (!pedido || pedido.metaEnviado) return;
-  // relê o pedido para não apagar um "pago" gravado ao mesmo tempo pelo webhook
+// Compra confirmada → Meta (API de Conversões), uma vez por pedido. Vem do webhook, da consulta ou da página;
+// o Pixel no browser usa o mesmo eventID ('purchase_' + id), então a Meta conta uma vez só.
+async function enviarCompra(pedido, req) {
   const p = (await store.get(pedido.id).catch(() => null)) || pedido;
   if (p.metaEnviado) return;
-  Object.assign(p, { checkoutId: p.checkoutId || pedido.checkoutId, metodoPago: p.metodoPago || pedido.metodoPago, metaEnviado: true });
-  pedido.metaEnviado = true;
+  p.metaEnviado = true;
   await comTimeout(Promise.all([metaPurchase(p, req), store.atualizar(p)]), 5000);
-  await registrarLog('info', 'pagamento_gerado', { ...resumoPedido(p), metodo: p.metodoPago, origem, ip: req ? clientIp(req) : undefined });
 }
 
 // ─────────────────────────── App ───────────────────────────
@@ -365,220 +366,220 @@ const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', true);
 
-// Webhook: corpo bruto para o HMAC — registado antes do express.json()
-const EVENTOS_PAGO = new Set(['payment.captured', 'checkout.succeeded']);
-const EVENTOS_FALHOU = { 'payment.failed': 'rejected', 'checkout.canceled': 'expired' };
-const EVENTOS_ESTORNO = new Set(['payment.refunded', 'payment.chargeback']);
+// Base pública do site (para o webhook_url da XPag). Na Vercel o host já vem certo.
+const baseUrl = req => (env.SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
 
-// Sem secret: no máximo uma consulta por checkout a cada 3 s, por mais webhooks que cheguem
+// ── Webhook XPag ──
+// Corpo bruto para o HMAC (registado antes do express.json()). Assinatura válida → o corpo é confiável,
+// mas ainda tem de bater com o pedido. Assinatura ausente/errada → o corpo não vale nada: só serve de
+// aviso para consultarmos a XPag (no máximo 1 consulta por pedido a cada 3 s).
 const ultimaConsultaWh = new Map();
-
-async function webhookZenith(req, res) {
+async function webhookXPag(req, res) {
   const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from('');
-  const secret = webhookSecret();
-  if (secret) {
-    const v = validarWebhook({ rawBody: raw, timestamp: req.get('x-zenith-timestamp') || '', signature: req.get('x-zenith-signature') || '', secret });
-    if (!v.ok) {
-      log('[webhook] recusado:', v.motivo);
-      if (avisoUmaVez('webhook:' + clientIp(req))) await registrarLog('erro', 'webhook_invalido', { ip: clientIp(req), mensagem: v.motivo === 'fora_do_prazo' ? 'Timestamp fora do prazo de 5 min' : 'Assinatura não confere' });
-      return res.sendStatus(401);
-    }
-  }
-
   let ev; try { ev = JSON.parse(raw.toString('utf8')); } catch { return res.sendStatus(400); }
-  const eventId = req.get('x-zenith-event-id') || ev.id;
-  const tipo = req.get('x-zenith-event-type') || ev.type;
-  const d = ev.data || {};
-
+  const assinado = validarAssinaturaXPag({ rawBody: raw, signature: req.get('x-webhook-signature') || '', secret: XPAG_SECRET });
   try {
-    if (!secret) {
-      // Modo sem assinatura: do corpo só se usa o checkoutId; o estado vem da Zenith.
-      const checkoutId = String(d.checkoutId || '');
-      if (!/^[A-Za-z0-9_-]{6,120}$/.test(checkoutId)) return res.sendStatus(200);
-      const ref = /^[A-Za-z0-9_-]{6,120}$/.test(String(d.referenceId || '')) ? d.referenceId : null;
-      const pedido = (await store.get(checkoutId)) || (ref ? await store.get(ref) : null);
-      if (!pedido) {
-        if (avisoUmaVez('wh-desconhecido:' + clientIp(req))) await registrarLog('aviso', 'webhook_desconhecido', { evento: tipo, pedido: checkoutId, ip: clientIp(req) });
-        return res.sendStatus(200);
-      }
-      if (pedido.status === 'pago') return res.sendStatus(200);
-      if (ehSessao(pedido) && !(await vincularCheckout(pedido, checkoutId))) return res.sendStatus(200);
-      await marcarGerado(pedido, null, 'webhook');
-      if ((ultimaConsultaWh.get(checkoutId) || 0) > Date.now() - 3000) return res.sendStatus(200);
-      ultimaConsultaWh.set(checkoutId, Date.now());
-      if (ultimaConsultaWh.size > 5000) ultimaConsultaWh.clear();
-      const status = await consultarCheckout(pedido);
-      await registrarLog('info', 'webhook', { evento: tipo, pedido: pedido.id, status, eventId, codigo: corta(d.failureCode, 80), mensagem: 'Sem assinatura — estado confirmado por consulta à Zenith' + (d.failureMessage ? ' · aviso: ' + corta(d.failureMessage, 200) : '') });
-      if (status !== 'pending') { cacheStatus(pedido.id, status, 10 * 60e3); await registrarStatus(pedido, status, 'webhook'); }
+    const ref = String(ev.external_id || '');
+    const pedido = ID_OK(ref) ? await store.get(ref) : null;
+    if (!pedido || pedido.metodo !== 'transferencia') {
+      if (avisoUmaVez('wh-desconhecido:' + clientIp(req))) await registrarLog('aviso', 'webhook_desconhecido', { provedor: 'xpag', evento: corta(ev.status, 40), pedido: corta(ref, 100), ip: clientIp(req) });
       return res.sendStatus(200);
     }
-
-    // Modo assinado: o corpo é confiável, mas ainda tem de bater com o pedido guardado
-    if (!eventId) return res.sendStatus(400);
-    if (await store.eventoVisto(eventId)) return res.sendStatus(200); // repetido: já processado
-    const pedido = (d.checkoutId ? await store.get(d.checkoutId) : null) || (d.referenceId ? await store.get(String(d.referenceId)) : null);
-    if (ehSessao(pedido) && !pedido.checkoutId && d.checkoutId && !confere(pedido, d)) { pedido.checkoutId = String(d.checkoutId); await store.atualizar(pedido); }
-    if (!pedido) {
-      await registrarLog('aviso', 'webhook_desconhecido', { evento: tipo, pedido: d.checkoutId, eventId });
-    } else {
-      const div = confere(pedido, d);
-      if (div) {
-        await registrarLog('erro', 'webhook_divergente', { ...resumoPedido(pedido), evento: tipo, campo: div, eventId, mensagem: 'Evento não confere com o pedido — ignorado' });
-      } else {
-        await registrarLog('info', 'webhook', { evento: tipo, pedido: pedido.id, status: d.status, eventId, codigo: d.failureCode, mensagem: d.failureMessage });
-        if (ehSessao(pedido)) await marcarGerado(pedido, null, 'webhook');
-        let status = null;
-        if (EVENTOS_PAGO.has(tipo)) status = 'approved';
-        else if (EVENTOS_FALHOU[tipo]) status = EVENTOS_FALHOU[tipo];
-        else if (EVENTOS_ESTORNO.has(tipo)) status = 'refunded';
-        if (status) { cacheStatus(pedido.id, status, 10 * 60e3); await registrarStatus(pedido, status, 'webhook'); }
-      }
+    if (!assinado) {
+      if (avisoUmaVez('wh-assin:' + pedido.id)) await registrarLog('aviso', 'webhook_invalido', { provedor: 'xpag', pedido: pedido.id, ip: clientIp(req), mensagem: 'Assinatura ausente ou errada — estado confirmado por consulta à XPag' });
+      if (pedido.status === 'pago' || (ultimaConsultaWh.get(pedido.id) || 0) > Date.now() - 3000) return res.sendStatus(200);
+      ultimaConsultaWh.set(pedido.id, Date.now()); if (ultimaConsultaWh.size > 5000) ultimaConsultaWh.clear();
+      const { status } = await consultarPedido(pedido);
+      if (status !== 'pending') { cacheStatus(pedido.id, status, 10 * 60e3); await registrarStatus(pedido, status, 'webhook (consulta)'); }
+      return res.sendStatus(200);
     }
-    await store.marcarEvento(eventId); // só depois de processado: se algo falhar acima, a Zenith reenvia
+    // instrução da transferência (CVU) que chega ~2 s depois da cobrança
+    const instr = instrucaoTransferencia(ev);
+    if (instr && !pedido.instrucao) { pedido.instrucao = instr; await store.atualizar(pedido); }
+    const div = confereXPag(pedido, ev);
+    if (div) {
+      await registrarLog('erro', 'webhook_divergente', { ...resumoPedido(pedido), provedor: 'xpag', campo: div, mensagem: 'Aviso não confere com o pedido — ignorado' });
+      return res.sendStatus(200);
+    }
+    // a mesma notificação pode chegar duas vezes: chave = e2e + status
+    const chave = 'xpag:' + (ev.e2e || ev.transaction_id || pedido.id) + ':' + ev.status;
+    if (await store.eventoVisto(chave)) return res.sendStatus(200);
+    const status = mapearEstadoXPag(ev.status);
+    await registrarLog('info', 'webhook', { provedor: 'xpag', evento: corta(ev.status, 40), pedido: pedido.id, status, mensagem: ev.fail_reason ? corta(ev.fail_reason, 200) : undefined });
+    if (status === 'rejected' && ev.fail_reason && !pedido.motivoFalha) { pedido.motivoFalha = { mensagem: corta(ev.fail_reason, 300) }; await store.atualizar(pedido); }
+    // disputa encerrada a favor do vendedor não é um pagamento novo: não libera de novo
+    if (status !== 'pending' && !(ev.status === 'med_closed' && ev.med?.result === 'merchant')) {
+      cacheStatus(pedido.id, status, 10 * 60e3); await registrarStatus(pedido, status, 'webhook');
+    }
+    await store.marcarEvento(chave); // só depois de processado
     res.sendStatus(200);
   } catch (e) {
-    log('[webhook] erro ao processar', e.message);
+    log('[webhook xpag] erro', e.message);
     res.sendStatus(500);
   }
 }
-// Aceita as duas grafias da URL (a cadastrada na Zenith é /webhooks/zenith)
-app.post(['/webhooks/zenith', '/webhook/zenith'], express.raw({ type: '*/*', limit: '1mb' }), webhookZenith);
+app.post(['/webhooks/xpag', '/webhook/xpag'], express.raw({ type: '*/*', limit: '1mb' }), webhookXPag);
+
+// ── Webhook Stripe ──
+// Com STRIPE_WEBHOOK_SECRET: valida a assinatura. Sem secret: do corpo só se usa o id do PaymentIntent
+// e o estado vem da Stripe por consulta.
+const EVENTOS_STRIPE = new Set(['payment_intent.succeeded', 'payment_intent.payment_failed', 'payment_intent.canceled', 'payment_intent.processing', 'charge.refunded', 'charge.dispute.created']);
+async function webhookStripe(req, res) {
+  const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from('');
+  const secret = stripeWhSecret();
+  if (secret) {
+    const v = validarWebhookStripe({ rawBody: raw, header: req.get('stripe-signature') || '', secret });
+    if (!v.ok) {
+      if (avisoUmaVez('wh-stripe:' + clientIp(req))) await registrarLog('erro', 'webhook_invalido', { provedor: 'stripe', ip: clientIp(req), mensagem: v.motivo === 'fora_do_prazo' ? 'Timestamp fora do prazo de 5 min' : 'Assinatura não confere' });
+      return res.sendStatus(400);
+    }
+  }
+  let ev; try { ev = JSON.parse(raw.toString('utf8')); } catch { return res.sendStatus(400); }
+  if (!EVENTOS_STRIPE.has(ev.type)) return res.sendStatus(200);
+  const obj = ev.data?.object || {};
+  const piId = String(obj.object === 'payment_intent' ? obj.id : (obj.payment_intent || ''));
+  try {
+    if (secret && ev.id && await store.eventoVisto('stripe:' + ev.id)) return res.sendStatus(200);
+    const ref = String((secret && obj.metadata?.reference) || '');
+    const pedido = (ID_OK(ref) ? await store.get(ref) : null) || (/^pi_[A-Za-z0-9]+$/.test(piId) ? await store.get(await store.porPi(piId)) : null);
+    if (!pedido || pedido.metodo !== 'cartao' || pedido.stripePi !== piId) {
+      if (avisoUmaVez('wh-desconhecido:stripe')) await registrarLog('aviso', 'webhook_desconhecido', { provedor: 'stripe', evento: ev.type, pedido: corta(piId, 100) });
+      return res.sendStatus(200);
+    }
+    let status;
+    if (ev.type.startsWith('charge.')) {
+      status = 'refunded';
+    } else if (secret) {
+      if (confereStripe(pedido, obj)) { await registrarLog('erro', 'webhook_divergente', { ...resumoPedido(pedido), provedor: 'stripe', campo: confereStripe(pedido, obj), mensagem: 'Evento não confere com o pedido — ignorado' }); return res.sendStatus(200); }
+      status = mapearEstadoStripe(obj.status);
+      const erro = obj.last_payment_error;
+      if (erro) { pedido.motivoFalha = { codigo: corta(erro.decline_code || erro.code, 80), mensagem: corta(erro.message, 300) }; await store.atualizar(pedido); }
+    } else {
+      status = (await consultarPedido(pedido)).status;
+    }
+    const erro = pedido.motivoFalha;
+    await registrarLog(ev.type === 'payment_intent.payment_failed' ? 'aviso' : 'info', ev.type === 'payment_intent.payment_failed' ? 'cartao_recusado' : 'webhook',
+      { ...resumoPedido(pedido), provedor: 'stripe', evento: ev.type, status, codigo: ev.type === 'payment_intent.payment_failed' ? erro?.codigo : undefined, mensagem: ev.type === 'payment_intent.payment_failed' ? erro?.mensagem : secret ? undefined : 'Sem secret — estado confirmado por consulta à Stripe' });
+    if (status !== 'pending') { cacheStatus(pedido.id, status, 10 * 60e3); await registrarStatus(pedido, status, 'webhook'); }
+    if (secret && ev.id) await store.marcarEvento('stripe:' + ev.id);
+    res.sendStatus(200);
+  } catch (e) {
+    log('[webhook stripe] erro', e.message);
+    res.sendStatus(500);
+  }
+}
+app.post(['/webhooks/stripe', '/webhook/stripe'], express.raw({ type: '*/*', limit: '1mb' }), webhookStripe);
 
 app.use(express.json({ limit: '200kb' }));
 
-app.get('/config', async (req, res) => {
+app.get('/config', (req, res) => {
   res.set('Cache-Control', 'no-store');
-  let metodos = [];
-  if (TEM_ZENITH) { try { metodos = metodosLiberados(await catalogo()); } catch { /* registado em catalogo() */ } }
   res.json({
     produto: PRODUTO, moeda: MOEDA, pais: PAIS,
     precos: PRECOS, orderBump: ORDER_BUMP, orderBumpCartinha: ORDER_BUMP_CARTINHA,
     pixelId: PIXEL_ID, tiktokPixelId: TIKTOK_PIXEL,
-    metodos,
-    elements: { origins: elementsOrigins(), sdk: ELEMENTS_SDK },
+    metodos: { transferencia: TEM_XPAG, cartao: TEM_STRIPE },
+    stripe: TEM_STRIPE ? { pk: STRIPE_PK } : null,
   });
 });
 
 const MSG = {
-  email: 'Introduce un correo válido.',
-  nome: 'Introduce tu nombre y apellidos (p. ej. María García).',
-  rede: 'No se pudo conectar con el sistema de pago. Inténtalo de nuevo: no te cobraremos dos veces.',
-  geral: 'No se pudo crear el pago. Inténtalo de nuevo.',
-  indisponivelPg: 'El pago no está disponible en este momento. Inténtalo de nuevo en unos minutos.',
+  email: 'Ingresá un correo válido.',
+  nome: 'Ingresá tu nombre y apellido (p. ej. María González).',
+  cuit: 'Revisá el CUIT/CUIL: tiene que tener 11 números (o dejalo vacío).',
+  rede: 'No pudimos conectar con el sistema de pago. Intentá de nuevo: no se te va a cobrar dos veces.',
+  geral: 'No se pudo crear el pago. Intentá de nuevo.',
+  indisponivel: 'Este medio de pago no está disponible en este momento. Probá con el otro o intentá en unos minutos.',
 };
 
-// ─────────────────────────── Pagamento (Zenith Elements) ───────────────────────────
-// O formulário da Zenith mostra os métodos liberados na conta.
-// O browser recebe só elementSessionId, clientToken, elementUrl e expiresAt.
-// Os dados de pagamento ficam nos campos seguros da Zenith e nunca passam por aqui.
-app.post('/criar-sessao-pagamento', async (req, res) => {
+// ─────────────────────────── Pagamento ───────────────────────────
+// Uma tentativa (intentId) = um pedido. Repetir o mesmo intentId (rede caiu, cliente clicou duas vezes)
+// devolve a mesma cobrança: a XPag pelo mesmo external_id e a Stripe pela mesma Idempotency-Key.
+app.post('/pagamento/iniciar', async (req, res) => {
   const t0 = Date.now();
   const b = req.body || {};
+  const metodo = b.metodo === 'cartao' ? 'cartao' : b.metodo === 'transferencia' ? 'transferencia' : null;
   const quizData = typeof b.quizData === 'object' && b.quizData ? b.quizData : {};
   const flags = { obExtras: !!b.obExtras, obCartinha: !!b.obCartinha, addon_colorir: !!b.addon_colorir, addon_expressa: !!b.addon_expressa };
   const amount = calcularTotalGr({ quizData, ...flags });
-  const total = emEuros(amount);
+  const total = emPesos(amount);
   const email = String(b.email || '').trim().toLowerCase();
   const nome = normalizarNome(b.nome);
+  const documento = String(b.documento || '').replace(/\D/g, '');
   const intentId = String(b.intentId || '');
-  const ctx = { email: corta(email), cliente: corta(b.nome), crianca: corta(quizData.child_name_full), total };
+  const ctx = { metodo, email: corta(email), cliente: corta(b.nome), crianca: corta(quizData.child_name_full), total };
 
-  if (!/^[A-Za-z0-9_-]{8,80}$/.test(intentId)) return res.status(400).json({ erro: MSG.geral });
+  if (!metodo || !/^[A-Za-z0-9_-]{8,80}$/.test(intentId)) return res.status(400).json({ erro: MSG.geral });
   if (!isEmail(email)) { await registrarFalha(req, 'email_invalido', { ...ctx, mensagem: 'E-mail inválido (servidor)' }); return res.status(400).json({ code: 'EMAIL_INVALIDO', erro: MSG.email }); }
   if (!nome) { await registrarFalha(req, 'nome_invalido', { ...ctx, mensagem: 'Nome e apelido inválidos (servidor)' }); return res.status(400).json({ code: 'NOME_INVALIDO', erro: MSG.nome }); }
-  if (!TEM_ZENITH) { await registrarFalha(req, 'sem_chave', { ...ctx, mensagem: 'ZENITH_PUBLIC_KEY / ZENITH_SECRET_KEY não configuradas' }); return res.status(503).json({ erro: MSG.indisponivelPg }); }
+  if (metodo === 'transferencia' && documento && !cuitValido(documento)) return res.status(400).json({ code: 'CUIT_INVALIDO', erro: MSG.cuit });
+  if (metodo === 'transferencia' && !TEM_XPAG) { await registrarFalha(req, 'sem_chave', { ...ctx, mensagem: 'XPAG_CLIENT_ID / XPAG_CLIENT_SECRET não configuradas' }); return res.status(503).json({ erro: MSG.indisponivel }); }
+  if (metodo === 'cartao' && !TEM_STRIPE) { await registrarFalha(req, 'sem_chave', { ...ctx, mensagem: 'STRIPE_SECRET_KEY / STRIPE_PUBLISHABLE_KEY não configuradas' }); return res.status(503).json({ erro: MSG.indisponivel }); }
 
-  // Origin: a da página tem de estar na lista autorizada (nunca se usa uma origin vinda do browser sem conferir)
-  const origin = escolherOrigin(`${req.protocol}://${req.get('host')}`, elementsOrigins());
-  if (!origin) {
-    await registrarFalha(req, 'origin_nao_autorizada', { ...ctx, codigo: 'ORIGIN_NOT_ALLOWED', mensagem: `Origin ${req.protocol}://${req.get('host')} não está em ZENITH_ELEMENTS_ORIGIN` });
-    return res.status(403).json({ code: 'ORIGIN_NOT_ALLOWED', erro: MSG.indisponivelPg });
-  }
-
-  const [catR, intentR] = await Promise.allSettled([catalogo(), store.intent(intentId)]);
-  if (catR.status === 'rejected') { await registrarFalha(req, 'zenith_sem_resposta', { ...ctx, mensagem: 'Catálogo indisponível: ' + catR.reason?.message }); return res.status(503).json({ erro: MSG.indisponivelPg }); }
-  const cat = catR.value;
-  if (!metodosLiberados(cat).length) {
-    await registrarFalha(req, 'metodo_indisponivel', { ...ctx, mensagem: `Nenhum método liberado para ${PAIS}/${MOEDA}/${ZENITH_ENV}` });
-    return res.status(422).json({ erro: MSG.indisponivelPg });
-  }
-
-  // Uma sessão por tentativa: o mesmo intentId (retry) devolve a mesma sessão enquanto não expirar
-  let intent = intentR.status === 'fulfilled' ? intentR.value : null;
-  const novaRef = () => 'sh-es-' + Date.now().toString(36) + '-' + crypto.randomBytes(3).toString('hex');
-  const assinatura = sha256(JSON.stringify([amount, email, nome, origin]));
+  // Mesma tentativa com os mesmos dados → mesma resposta; dados diferentes → o browser abre outra tentativa
+  const assinatura = sha256(JSON.stringify([metodo, amount, email, nome, documento]));
+  let intent = await store.intent(intentId).catch(() => null);
   if (intent && intent.hash !== assinatura) return res.status(409).json({ code: 'INTENCAO_ALTERADA', erro: MSG.geral });
-  if (intent?.sessao && Date.parse(intent.sessao.expiresAt || 0) > Date.now() + 60e3) return res.json(intent.sessao);
-  const reference = intent?.reference && !intent.sessao ? intent.reference : novaRef();
+  if (intent?.resposta) return res.json(intent.resposta);
+  const reference = intent?.reference || ('sh-ar-' + Date.now().toString(36) + '-' + crypto.randomBytes(3).toString('hex'));
   intent = { hash: assinatura, reference, criadoEm: new Date().toISOString() };
-  const guardandoIntent = store.salvarIntent(intentId, intent).catch(e => log('[intent] erro ao guardar', e.message));
-
-  const payload = {
-    referenceId: reference, amount, currency: MOEDA, country: PAIS, environment: ZENITH_ENV, origin,
-    customerName: nome, customerEmail: email,
-    returnUrl: `${origin}/?retorno=pagamento&ref=${reference}&cs={CHECKOUT_SESSION_ID}`, cancelUrl: `${origin}/?cancelado=1`,
-  };
-
-  let r; const tZ = Date.now();
-  for (let tentativa = 1; ; tentativa++) {
-    try { r = await zenith.sessaoElements(payload); break; }
-    catch (e) {
-      if (e instanceof ZenithError && e.incerto && tentativa < 2) { await espera(800); continue; } // mesmo referenceId
-      const code = e.code;
-      const tipo = code === 'ORIGIN_NOT_ALLOWED' ? 'origin_nao_autorizada' : e.incerto ? 'zenith_sem_resposta' : 'sessao_falhou';
-      await registrarFalha(req, tipo, { ...ctx, reference, http: e.http, codigo: corta(code, 60), mensagem: corta(e.message, 300) });
-      if (code === 'CUSTOMER_EMAIL_INVALID') return res.status(400).json({ code: 'EMAIL_INVALIDO', erro: MSG.email });
-      if (code === 'CUSTOMER_NAME_INVALID' || code === 'CUSTOMER_NAME_REQUIRED') return res.status(400).json({ code: 'NOME_INVALIDO', erro: MSG.nome });
-      if (code === 'ELEMENT_REFERENCE_BINDING_CONFLICT') return res.status(409).json({ code: 'INTENCAO_ALTERADA', erro: MSG.geral });
-      if (e.incerto) return res.status(502).json({ code: 'INCERTO', erro: MSG.rede });
-      if (code === 'ORIGIN_NOT_ALLOWED') return res.status(403).json({ code: 'ORIGIN_NOT_ALLOWED', erro: MSG.indisponivelPg });
-      return res.status(502).json({ erro: MSG.indisponivelPg });
-    }
-  }
-
-  const msZenith = Date.now() - tZ;
-  await guardandoIntent;
-  const https = v => (typeof v === 'string' && /^https:\/\//.test(v) ? v : undefined);
-  const sessao = {
-    reference, total, origin,
-    elementSessionId: r.elementSessionId, clientToken: r.clientToken, elementUrl: https(r.elementUrl), expiresAt: r.expiresAt,
-  };
-  if (!sessao.elementSessionId || !sessao.clientToken || !sessao.elementUrl) {
-    await registrarFalha(req, 'sessao_falhou', { ...ctx, reference, mensagem: 'Resposta da sessão Elements sem os campos esperados' });
-    return res.status(502).json({ erro: MSG.indisponivelPg });
-  }
+  await store.salvarIntent(intentId, intent).catch(e => log('[intent] erro ao guardar', e.message));
 
   const pedido = {
-    id: reference, reference, metodo: 'elements', status: 'pendente', amount, currency: MOEDA, total, email, nome,
-    checkoutId: null, elementSessionId: r.elementSessionId,
+    id: reference, reference, metodo, status: 'pendente', amount, currency: MOEDA, total, email, nome, documento: documento || undefined,
     ...flags, quizData, utms: b.utms || {}, fbp: b.fbp || null, fbc: b.fbc || null, criadoEm: new Date().toISOString(),
     ip: clientIp(req) || null, ua: corta(req.get('user-agent'), 300) || null, pagina: corta(req.get('referer'), 300) || null,
   };
+  const descricao = `${PRODUTO.nome} — pedido ${reference}`;
+  let resposta; const tP = Date.now();
+
+  for (let tentativa = 1; ; tentativa++) {
+    try {
+      if (metodo === 'transferencia') {
+        const r = await xpag.cashin({
+          currency: MOEDA, method: 'BANK_TRANSFER', amount: total, name: nome,
+          ...(documento ? { document: documento, document_type: 'CUIT' } : {}),
+          description: corta(descricao, 80), external_id: reference, webhook_url: baseUrl(req) + '/webhooks/xpag',
+          generateCheckout: false, // queremos o CVU para mostrar na própria página
+        });
+        Object.assign(pedido, { xpagRequest: corta(r.request_number, 120), xpagTransaction: corta(r.transaction_id, 120), sandbox: !!r.sandbox || undefined });
+        let instrucao = instrucaoTransferencia(r);
+        // o sandbox da XPag não devolve CVU para ARS: dados de exemplo só para testar o fluxo
+        if (!instrucao && r.sandbox) instrucao = { cvu: '0000003100000000000001', alias: 'TU.HISTORIA.PRUEBA', titular: 'XPAG SANDBOX (prueba)', banco: 'Sandbox' };
+        pedido.instrucao = instrucao || undefined;
+        resposta = { reference, metodo, total, instrucao: instrucao || null, aguardando: !instrucao };
+      } else {
+        const pi = await stripe.criarPaymentIntent({
+          amount, currency: MOEDA.toLowerCase(), payment_method_types: ['card'],
+          description: descricao, receipt_email: email, statement_descriptor_suffix: STRIPE_DESCRITOR,
+          metadata: { reference, site: 'tu-historia-ar' },
+        }, 'pi-' + reference);
+        pedido.stripePi = pi.id;
+        resposta = { reference, metodo, total, clientSecret: pi.client_secret };
+      }
+      break;
+    } catch (e) {
+      if (e.incerto && tentativa < 2) { await espera(800); continue; } // mesmo external_id / Idempotency-Key: não duplica
+      const prov = metodo === 'transferencia' ? 'xpag' : 'stripe';
+      await registrarFalha(req, e.incerto ? prov + '_sem_resposta' : 'cobranca_falhou', { ...ctx, provedor: prov, reference, http: e.http, codigo: corta(e.code, 60), mensagem: corta(e.message, 300) });
+      if (e.code === 'invalid_document') return res.status(400).json({ code: 'CUIT_INVALIDO', erro: MSG.cuit });
+      if (e.code === 'name_mismatch') return res.status(400).json({ code: 'NOME_INVALIDO', erro: MSG.nome });
+      if (e.code === 'email_invalid' || e.code === 'invalid_email') return res.status(400).json({ code: 'EMAIL_INVALIDO', erro: MSG.email });
+      if (e.incerto) return res.status(502).json({ code: 'INCERTO', erro: MSG.rede });
+      return res.status(502).json({ erro: MSG.indisponivel });
+    }
+  }
+
+  const ms = Date.now() - tP;
   const extras = [flags.addon_colorir && 'Colorir', flags.addon_expressa && 'Expressa', flags.obExtras && '+2 Histórias', flags.obCartinha && 'Cartinha'].filter(Boolean).join(', ');
-  // grava o pedido, a sessão e o log de uma vez (em paralelo)
   await comTimeout(Promise.all([
     store.salvar(pedido).catch(e => log('[pedidos] ERRO ao guardar:', e.message, pedido.id)),
-    store.salvarIntent(intentId, { ...intent, sessao }).catch(e => log('[intent] erro', e.message)),
-    registrarLog('info', 'sessao_aberta', { ...resumoPedido(pedido), extras, origem_utm: b.utms?.utm_source, ip: clientIp(req),
-      mensagem: `Servidor ${Date.now() - t0} ms (Zenith ${msZenith} ms)` }),
+    pedido.stripePi ? store.ligarPi(pedido.stripePi, reference).catch(() => {}) : null,
+    store.salvarIntent(intentId, { ...intent, resposta }).catch(e => log('[intent] erro', e.message)),
+    registrarLog('info', metodo === 'transferencia' ? 'transferencia_gerada' : 'cartao_aberto', { ...resumoPedido(pedido), metodo, extras, origem_utm: b.utms?.utm_source, ip: clientIp(req),
+      mensagem: `Servidor ${Date.now() - t0} ms (${metodo === 'transferencia' ? 'XPag' : 'Stripe'} ${ms} ms)${resposta.aguardando ? ' · CVU ainda a caminho' : ''}` }),
   ]), 5000);
-  res.json(sessao);
-});
-
-// Quando o pagamento é iniciado/aceite no browser: liga o checkout ao pedido (conferido na Zenith) e
-// envia a compra à Meta. O pedido continua pendente até a Zenith dizer succeeded.
-app.post('/pagamento/vincular', async (req, res) => {
-  const ref = String(req.body?.reference || '');
-  const checkoutId = String(req.body?.checkoutId || '');
-  if (!/^[A-Za-z0-9_-]{6,120}$/.test(ref)) return res.status(400).json({});
-  const pedido = await store.get(ref).catch(() => null);
-  if (!pedido || !ehSessao(pedido)) return res.status(404).json({});
-  const ok = checkoutId ? await vincularCheckout(pedido, checkoutId) : !!pedido.checkoutId;
-  // Sem checkoutId (o formulário da Zenith avisou "BLIK enviado / redirecionando ao banco" sem o id):
-  // conta como pagamento gerado na mesma — o pedido continua pendente até a Zenith confirmar.
-  // Com um checkoutId que não confere, não conta.
-  if (ok || !checkoutId) await marcarGerado(pedido, req, ok ? 'site' : 'site (sem id do checkout)');
-  res.json({ ligado: ok });
+  res.json(resposta);
 });
 
 // Falhas detetadas na própria página. Lista fechada de campos.
@@ -593,7 +594,7 @@ app.post('/registrar-falha', express.text({ type: '*/*', limit: '4kb' }), async 
   let d = {}; try { d = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {}); } catch { return; }
   const tipos = {
     email_invalido: 'E-mail recusado pela página', nome_invalido: 'Nome e apelido recusados pela página',
-    pagamento_falhou: 'Pagamento não concluído no formulário', sessao_origin: 'Página fora da origin autorizada',
+    pagamento_falhou: 'Pagamento com cartão não concluído no formulário', stripe_js: 'Formulário do cartão não carregou',
   };
   if (!tipos[d.tipo]) return;
   await registrarFalha(req, d.tipo, {
@@ -605,25 +606,27 @@ app.post('/registrar-falha', express.text({ type: '*/*', limit: '4kb' }), async 
 app.get('/status/:id', async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const id = req.params.id;
-  if (!/^[A-Za-z0-9_-]{6,120}$/.test(id)) return res.status(404).json({ status: 'not_found' });
+  if (!ID_OK(id)) return res.status(404).json({ status: 'not_found' });
 
   const c = statusCache.get(id);
-  if (c && c.ate > Date.now()) return res.json({ status: c.status });
+  if (c && c.ate > Date.now()) return res.json({ status: c.status, ...(c.instrucao ? { instrucao: c.instrucao } : {}) });
 
   try {
     const pedido = await store.get(id);
     if (!pedido) return res.status(404).json({ status: 'not_found' });
     if (pedido.status === 'pago') { cacheStatus(id, 'approved', 10 * 60e3); return res.json({ status: 'approved' }); }
-    const status = await consultarCheckout(pedido);
+    const { status, instrucao } = await consultarPedido(pedido);
     cacheStatus(id, status, status === 'pending' ? 4000 : 10 * 60e3);
-    await registrarStatus(pedido, status, 'consulta');
-    res.json({ status: status === 'refunded' ? 'rejected' : status });
+    if (instrucao) statusCache.get(id).instrucao = instrucao;
+    await registrarStatus(pedido, status, 'consulta', req);
+    res.json({ status: status === 'refunded' ? 'rejected' : status, ...(instrucao ? { instrucao } : {}) });
   } catch (e) {
-    log('[zenith] erro ao consultar', id, e.message);
-    if (avisoUmaVez('consulta:' + id)) await registrarLog('aviso', 'zenith_consulta', { pedido: id, http: e.http, codigo: e.code, mensagem: e.message });
+    log('[status] erro ao consultar', id, e.message);
+    if (avisoUmaVez('consulta:' + id)) await registrarLog('aviso', 'consulta_falhou', { pedido: id, http: e.http, codigo: e.code, mensagem: e.message });
     res.json({ status: 'pending' });
   }
 });
+
 
 // ─────────────────────────── /admin ───────────────────────────
 // A página fica em public/admin/ (sem dados). Os dados vêm de /api/admin/*, que exige
@@ -674,20 +677,38 @@ app.post('/api/admin/login', async (req, res) => {
 app.post('/api/admin/logout', (req, res) => { res.clearCookie(COOKIE, { path: '/' }); res.sendStatus(204); });
 app.get('/api/admin/sessao', exigeSessao, (req, res) => res.sendStatus(204));
 
-// Pedidos que ficaram sem resposta (cliente fechou a página): confere na Zenith
+// Pedidos que ficaram sem resposta (cliente fechou a página): confere na XPag / Stripe
 async function conferirPendentes() {
   const lista = (await store.pendentes()).filter(p => Date.now() - p.criado > 60 * 1000).slice(0, 25);
   await Promise.all(lista.map(async ({ id, criado }) => {
     try {
       const pedido = await store.get(id);
-      // pedidos de outra moeda (dados antigos no banco) não são consultados na Zenith
-      if (!pedido || pedido.currency !== MOEDA || !ehSessao(pedido)) return store.encerrar(id, 'expired');
-      if (ehSessao(pedido) && !pedido.checkoutId && Date.now() - criado > 3600e3) return store.encerrar(id, 'expired');
-      const s = await consultarCheckout(pedido);
-      if (s === 'pending' && Date.now() - criado > 2 * 86400 * 1000) return store.encerrar(id, 'expired');
-      await registrarStatus(pedido, s, 'admin');
+      // pedidos de outro site (dados antigos no mesmo banco) não são consultados
+      if (!pedido || pedido.currency !== MOEDA || !['transferencia', 'cartao'].includes(pedido.metodo)) return store.encerrar(id, 'expired');
+      const { status } = await consultarPedido(pedido);
+      // transferência pode chegar tarde (fim de semana); cartão sem pagar em 1 dia já não vai
+      const prazo = pedido.metodo === 'transferencia' ? 3 * 86400e3 : 86400e3;
+      if (status === 'pending' && Date.now() - criado > prazo) return store.encerrar(id, 'expired');
+      await registrarStatus(pedido, status, 'admin');
     } catch (e) { log('[admin] erro ao conferir', id, e.message); }
   }));
+}
+
+// Diagnóstico das integrações para o topo do painel
+async function diagnostico() {
+  const xp = { chaves: TEM_XPAG, ambiente: XPAG_ENV, erro: null, webhook: '/webhooks/xpag' };
+  const st = { chaves: TEM_STRIPE, modo: STRIPE_MODO, webhookAssinado: !!stripeWhSecret(), erro: null, webhook: '/webhooks/stripe' };
+  const tarefas = [];
+  if (TEM_XPAG) tarefas.push(xpag.consultar({ external_id: 'diagnostico-painel' }).then(() => {}, e => {
+    // "não encontrado" = credenciais aceites (só não existe essa cobrança)
+    if (e.http === 404 || /not_found|deposit_not_found|missing_reference/.test(e.code || '')) return;
+    xp.erro = [e.http && 'HTTP ' + e.http, e.code, e.message].filter(Boolean).join(' · ');
+  }));
+  if (STRIPE_SK) tarefas.push(stripe.conta().then(a => { st.conta = corta(a.settings?.dashboard?.display_name || a.business_profile?.name || a.id, 80); st.pais = a.country; },
+    e => { st.erro = [e.http && 'HTTP ' + e.http, e.code, e.message].filter(Boolean).join(' · '); }));
+  if (STRIPE_SK && !/^pk_/.test(STRIPE_PK)) st.erro = 'Falta STRIPE_PUBLISHABLE_KEY (pk_…)';
+  await comTimeout(Promise.all(tarefas), 6000);
+  return { xpag: xp, stripe: st, pais: PAIS, moeda: MOEDA };
 }
 
 app.get('/api/admin/pedidos', exigeSessao, async (req, res) => {
@@ -695,27 +716,25 @@ app.get('/api/admin/pedidos', exigeSessao, async (req, res) => {
     return res.status(503).json({ erro: 'Banco de pedidos não ligado. Na Vercel: Storage → Upstash (Redis) → Connect ao projeto, e faça redeploy.' });
   }
   try {
-    if (TEM_ZENITH) await comTimeout(conferirPendentes(), 8000);
-    // Diagnóstico da Zenith para o topo do painel (consulta o catálogo agora, sem cache)
-    const zen = { chaves: TEM_ZENITH, ambiente: ZENITH_ENV, pais: PAIS, moeda: MOEDA, metodos: [], erro: null, webhookAssinado: !!webhookSecret() };
-    if (TEM_ZENITH) {
-      try {
-        const d = await zenith.metodos({ country: PAIS, currency: MOEDA, environment: ZENITH_ENV });
-        catalogoCache = { ate: Date.now() + 10 * 60e3, dados: d };
-        zen.metodos = metodosLiberados(d);
-        zen.origins = elementsOrigins();
-        zen.conflitos = Array.isArray(d.conflicts) ? d.conflicts.map(c => c.code || c).slice(0, 10) : [];
-      } catch (e) { zen.erro = [e.http && 'HTTP ' + e.http, e.code, e.message].filter(Boolean).join(' · '); }
-    }
+    const [, pagamentos] = await Promise.all([comTimeout(conferirPendentes(), 8000), diagnostico()]);
     const [gerados, falhas, logs] = await Promise.all([store.listar('gerados'), store.falhas(), store.logs()]);
-    // só os registos deste site (ES / EUR, pela Zenith); pedidos antigos de Portugal (EUR, MB WAY)
-    // e da Polónia (PLN) ficam no banco, fora do painel
-    const pedidos = gerados.filter(p => p.currency === MOEDA && ehSessao(p) && String(p.id).startsWith('sh-es-')).map(({ fbp, fbc, ip, ua, pagina, ...p }) => p);
-    res.json({ pedidos, falhas: falhas.filter(f => f.pais === PAIS).map(({ ip, ...f }) => f), logs: logs.filter(l => l.pais === PAIS), moeda: MOEDA, zenith: zen });
+    // só os registos deste site (AR / ARS); pedidos de outros países no mesmo banco ficam fora do painel
+    const pedidos = gerados.filter(p => p.currency === MOEDA && String(p.id).startsWith('sh-ar-')).map(({ fbp, fbc, ip, ua, pagina, ...p }) => p);
+    res.json({ pedidos, falhas: falhas.filter(f => f.pais === PAIS).map(({ ip, ...f }) => f), logs: logs.filter(l => l.pais === PAIS), moeda: MOEDA, pagamentos });
   } catch (e) {
     log('[admin] erro', e.message);
     res.status(500).json({ erro: 'Erro ao carregar os pedidos: ' + e.message });
   }
+});
+
+// Só no sandbox da XPag: simula a transferência paga/falhada/expirada (dispara o webhook real)
+app.post('/api/admin/simular', exigeSessao, async (req, res) => {
+  if (XPAG_ENV !== 'sandbox') return res.status(403).json({ erro: 'Só com XPAG_ENV=sandbox.' });
+  const pedido = ID_OK(req.body?.id) ? await store.get(req.body.id) : null;
+  const status = ['paid', 'failed', 'expired'].includes(req.body?.status) ? req.body.status : 'paid';
+  if (!pedido?.xpagRequest) return res.status(404).json({ erro: 'Pedido de transferência não encontrado.' });
+  try { res.json(await xpag.simular(pedido.xpagRequest, status)); }
+  catch (e) { res.status(502).json({ erro: e.message, codigo: e.code }); }
 });
 
 // /admin → /admin/ (o Express trata os dois como a mesma rota, então confere a barra)
@@ -724,17 +743,17 @@ app.get('/admin', (req, res, next) => req.originalUrl.split('?')[0] === '/admin'
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'], maxAge: '1h', setHeaders(res, f) {
   if (f.endsWith('.html')) res.setHeader('Cache-Control', 'public, max-age=0');
 } }));
-app.use((req, res) => res.status(404).send('Nie znaleziono strony'));
+app.use((req, res) => res.status(404).send('Página no encontrada'));
 
 export default app;
 
 // Local: sobe o servidor. Na Vercel (ou nos testes) quem chama o app é a plataforma.
 if (!env.VERCEL && !env.SEM_LISTEN) {
   app.listen(PORT, () => {
-    log(`Tu Historia (ES) em http://localhost:${PORT}`);
-    log(`Zenith ${ZENITH_ENV}${TEM_ZENITH ? '' : ' — FALTA ZENITH_PUBLIC_KEY / ZENITH_SECRET_KEY'}`);
+    log(`Tu Historia (AR) em http://localhost:${PORT}`);
+    log(`XPag ${XPAG_ENV}${TEM_XPAG ? '' : ' — FALTA XPAG_CLIENT_ID / XPAG_CLIENT_SECRET'} · webhook /webhooks/xpag`);
+    log(`Stripe ${STRIPE_MODO}${TEM_STRIPE ? '' : ' — FALTA STRIPE_SECRET_KEY / STRIPE_PUBLISHABLE_KEY'}${stripeWhSecret() ? ' · webhook assinado' : ' · webhook sem secret (confirmado por consulta)'}`);
     log(`Pedidos: ${REDIS_URL ? 'Upstash Redis' : 'arquivo local ' + (env.DATA_FILE || 'data/pedidos.json')}`);
-    log(webhookSecret() ? 'Webhook: assinatura HMAC validada' : 'Webhook: sem secret — cada aviso é confirmado por consulta à Zenith');
     if (!META_TOKEN) log('Aviso: META_TOKEN vazio — Purchase só pelo Pixel do browser');
     if (!ADMIN_SENHA) log('Aviso: ADMIN_SENHA vazio — /admin desativado');
   });

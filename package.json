@@ -1,5 +1,5 @@
 {
-  "name": "sua-historinha-pl",
+  "name": "tu-historia-ar",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -7,7 +7,7 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "test": "node --test test/",
-    "check": "node --check server.js && node --check zenith.js"
+    "check": "node --check server.js && node --check xpag.js && node --check stripe.js"
   },
   "engines": {
     "node": ">=20"

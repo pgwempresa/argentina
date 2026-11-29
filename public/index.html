@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es-AR">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -24,7 +24,7 @@
   <meta name="twitter:description" content="Libro ilustrado y personalizado con el nombre, el aspecto y la personalidad del niño. El regalo perfecto para Navidad.">
   <meta name="twitter:image" content="https://twojahistoria.vercel.app/img/og-pl.jpg">
   <link href="/fonts/fonts.css" rel="stylesheet">
-  <link rel="preconnect" href="https://api.zenithworld.com.br" crossorigin>
+  <link rel="preconnect" href="https://js.stripe.com" crossorigin>
 
 
   <!-- Microsoft Clarity -->
@@ -617,12 +617,27 @@
     #sc-checkout .kw-erro { background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; padding: 11px; font-size: 13px; color: #d20000; margin-top: 10px; display: none; font-weight: 600; }
     #sc-checkout .kw-erro:not(:empty) { display: block; }
 
+    /* Medios de pago (AR): transferencia / tarjeta */
+    #sc-checkout .pg-metodos { display: grid; gap: 8px; margin-bottom: 12px }
+    #sc-checkout .pg-metodo { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: #fff; border: 1.5px solid #d1d5db; border-radius: 8px; padding: 12px 14px; cursor: pointer; font-family: inherit; color: #111827 }
+    #sc-checkout .pg-metodo.sel { border-color: #28b463; background: #f0fdf4 }
+    #sc-checkout .pg-radio { width: 18px; height: 18px; border-radius: 50%; border: 2px solid #9ca3af; flex-shrink: 0; position: relative }
+    #sc-checkout .pg-metodo.sel .pg-radio { border-color: #28b463 }
+    #sc-checkout .pg-metodo.sel .pg-radio::after { content: ''; position: absolute; inset: 3px; border-radius: 50%; background: #28b463 }
+    #sc-checkout .pg-metodo-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0 }
+    #sc-checkout .pg-metodo-txt strong { font-size: 14.5px }
+    #sc-checkout .pg-metodo-txt small { font-size: 12px; color: #6b7280 }
+    #sc-checkout .pg-nota { font-size: 12.5px; color: #4b5563; margin: -4px 0 4px }
+    #sc-checkout #stripePg { min-height: 10px; margin-top: 4px }
+    #sc-checkout .pg-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; color: #111827; letter-spacing: .02em }
+    #sc-checkout .pg-copiar { border: 0; background: #28b463; color: #fff; font-weight: 700; font-size: 13px; padding: 0 16px; cursor: pointer; font-family: inherit; flex-shrink: 0 }
+    #sc-checkout .pg-titular { font-size: 12px; color: #6b7280; text-align: left; margin: -4px 0 4px }
     #sc-checkout .pg-titulo { font-weight: 700; font-size: 15px; color: #111827; margin: 22px 0 10px }
     #sc-checkout .pg-aviso.erro { color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca }
     #sc-checkout .pg-aviso { font-size: 13px; color: #4b5563; background: #fafafa; border: 1px dashed #d1d5db; border-radius: 8px; padding: 14px; text-align: center }
     #sc-checkout .pg-loading { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 13px; color: #6b7280; padding: 30px 0 }
     #sc-checkout .pg-acao { font-size: 13px; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 10px 12px; margin-top: 10px }
-    #sc-checkout #zenithPg iframe { width: 100%; border: 0; display: block }
+    #sc-checkout #stripePg iframe { width: 100%; border: 0; display: block }
     #sc-checkout .pg-acao-retry { margin-top: 8px; color: #374151 }
     #sc-checkout .pg-acao-retry .kw-link-btn { display: inline; margin: 0; padding: 0; font-weight: 700; color: #15803d; text-decoration: underline; background: none; border: 0; cursor: pointer; font-size: inherit }
     #sc-checkout .pg-troca { margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid #fde68a; color: #374151 }
@@ -1168,7 +1183,7 @@
               <div class="addon-info">
                 <div class="addon-name">Versión para colorear</div>
                 <div class="addon-desc">Las mismas escenas en dibujos para colorear. Perfectas para imprimir y jugar.</div>
-                <div class="addon-price-row"><span class="addon-price-old" id="prColorirOld">5,90 €</span><span class="addon-price" id="prColorir">2,90 €</span></div>
+                <div class="addon-price-row"><span class="addon-price-old" id="prColorirOld">$ 7.900</span><span class="addon-price" id="prColorir">$ 3.900</span></div>
               </div>
             </div>
             <div class="addon-action"><div class="addon-check" id="adcheck-colorir"><svg viewBox="0 0 12 12"><polyline points="2,6 5,9 10,3"/></svg></div><span class="addon-action-txt">Quiero también la versión para colorear</span></div>
@@ -1180,7 +1195,7 @@
               <div class="addon-info">
                 <div class="addon-name">Prioridad: entrega exprés</div>
                 <div class="addon-desc">Tu pedido pasa al principio de la cola y se prepara con máxima prioridad.</div>
-                <div class="addon-price-row"><span class="addon-price-old" id="prExpressaOld">3,90 €</span><span class="addon-price" id="prExpressa">1,90 €</span></div>
+                <div class="addon-price-row"><span class="addon-price-old" id="prExpressaOld">$ 5.900</span><span class="addon-price" id="prExpressa">$ 2.900</span></div>
               </div>
             </div>
             <div class="addon-action"><div class="addon-check" id="adcheck-expressa"><svg viewBox="0 0 12 12"><polyline points="2,6 5,9 10,3"/></svg></div><span class="addon-action-txt">Quiero también la entrega exprés</span></div>
@@ -1256,8 +1271,8 @@
         </div>
 
         <div class="price-anchor-card">
-          <div class="price-anchor-old" id="priceAnchorOld">Antes 19,90 €, ahora solo</div>
-          <div class="price-anchor-new" id="price-result">9,90 €</div>
+          <div class="price-anchor-old" id="priceAnchorOld">Antes $ 29.900, ahora solo</div>
+          <div class="price-anchor-new" id="price-result">$ 14.900</div>
           <div class="price-anchor-tag" id="price-result-tag">Descuento de Navidad activo en esta sesión</div>
         </div>
 
@@ -1358,7 +1373,7 @@
                 </div>
               </div>
 
-              <!-- Campos — e-mail e nome completo (a Zenith exige nome e apelido reais) -->
+              <!-- Campos — e-mail e nome completo (a transferência é conciliada pelo nome do titular) -->
               <div style="margin-top:16px">
                 <div class="kiwi-input">
                   <input class="kiwi-input-field" id="fEmail" type="email" placeholder=" " autocomplete="email">
@@ -1369,7 +1384,7 @@
                 </div>
                 <div class="kiwi-input">
                   <input class="kiwi-input-field" id="fNome" type="text" placeholder=" " autocomplete="name" maxlength="140">
-                  <label class="kiwi-label">Nombre y apellidos</label>
+                  <label class="kiwi-label">Nombre y apellido</label>
                   <div class="kiwi-icon">
                     <svg fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
                   </div>
@@ -1387,7 +1402,7 @@
                   <div class="kw-ob-check" id="obCheck"></div>
                   <img class="kw-ob-img" style="width:72px;height:54px" src="/img/pl-bump-2-historie.webp" alt="Cuentos extra" width="56" height="56" loading="lazy">
                   <div class="kw-ob-desc">
-                    <span class="kw-ob-headline">SOLO HOY:</span> +2 CUENTOS EXTRA, 100 % PERSONALIZADOS – <span class="kw-ob-preco" id="obPreco">4,90 €</span>
+                    <span class="kw-ob-headline">SOLO HOY:</span> +2 CUENTOS EXTRA, 100 % PERSONALIZADOS – <span class="kw-ob-preco" id="obPreco">$ 6.900</span>
                   </div>
                 </div>
               </div>
@@ -1400,51 +1415,102 @@
                   <div class="kw-ob-check" id="obCartinhaCheck"></div>
                   <img class="kw-ob-img" src="/img/carta-papa-noel.webp" alt="Carta de Papá Noel" width="56" height="56" loading="lazy">
                   <div class="kw-ob-desc">
-                    <span class="kw-ob-headline">CARTA DE PAPÁ NOEL:</span> una carta personalizada con el nombre del niño, en la que Papá Noel cuenta lo bien que se ha portado este año. Solo tienes que imprimirla y ponerla junto al regalo – <span class="kw-ob-preco" id="obCartinhaPreco">2,90 €</span>
+                    <span class="kw-ob-headline">CARTA DE PAPÁ NOEL:</span> una carta personalizada con el nombre del niño, en la que Papá Noel cuenta lo bien que se ha portado este año. Solo tienes que imprimirla y ponerla junto al regalo – <span class="kw-ob-preco" id="obCartinhaPreco">$ 3.900</span>
                   </div>
                 </div>
               </div>
 
-              <!-- Pagamento — formulário seguro da Zenith (abre sozinho com os métodos da conta) -->
+              <!-- Pagamento — transferência (XPag: CVU/alias) ou cartão (Stripe Payment Element) -->
               <div id="paymentMethodCard">
-                <div class="pg-titulo">Pago</div>
-                <div class="pg-aviso" id="pgAviso">Escribe tu correo y tu nombre y apellidos para ver los métodos de pago.</div>
-                <div class="pg-loading" id="pgLoading" style="display:none"><div class="kw-spin"></div> Cargando el pago seguro…</div>
-                <div id="zenithPg"></div>
-                <div class="pg-acao" id="pgAcao" style="display:none">
-                  <div class="pg-troca" id="pgTroca" style="display:none"><strong>Tu pago ya está en curso</strong>: confírmalo en la app de tu banco. En este formulario ya no se puede cambiar el método. ¿Prefieres pagar de otra forma? <button type="button" class="kw-link-btn" onclick="novaTentativa()">Cambiar método de pago</button></div>
-                  <div><strong>Confirma el pago</strong> en la app de tu banco o en la ventana de verificación.</div>
-                  <div class="pg-acao-retry">¿El banco rechazó el pago o no se completó? <button type="button" class="kw-link-btn" onclick="novaTentativa()">Inténtalo de nuevo</button></div>
-                  <div class="pg-acao-nota">Si tu banco ya confirmó el pago, no pagues de nuevo: esta página se actualizará sola.</div>
+                <div class="pg-titulo">Elegí cómo pagar</div>
+                <div class="pg-metodos" role="radiogroup" aria-label="Medio de pago">
+                  <button type="button" class="pg-metodo" id="mTransf" role="radio" aria-checked="false" onclick="escolherMetodo('transferencia')">
+                    <span class="pg-radio"></span>
+                    <span class="pg-metodo-txt"><strong>Transferencia bancaria</strong><small>Desde tu banco, Mercado Pago, Ualá, Brubank… · CVU</small></span>
+                  </button>
+                  <button type="button" class="pg-metodo" id="mCartao" role="radio" aria-checked="false" onclick="escolherMetodo('cartao')">
+                    <span class="pg-radio"></span>
+                    <span class="pg-metodo-txt"><strong>Tarjeta de crédito o débito</strong><small>Visa, Mastercard, American Express</small></span>
+                  </button>
                 </div>
+                <div class="pg-aviso" id="pgAviso" style="display:none"></div>
+
+                <!-- Transferência: CUIT opcional + gerar o CVU -->
+                <div id="pgTransf" style="display:none">
+                  <div class="kiwi-input">
+                    <input class="kiwi-input-field" id="fCuit" type="text" inputmode="numeric" placeholder=" " autocomplete="off" maxlength="13">
+                    <label class="kiwi-label">CUIT / CUIL (opcional)</label>
+                  </div>
+                  <div class="pg-nota">Transferí desde una cuenta <strong>a tu nombre</strong>: así acreditamos el pago automáticamente.</div>
+                </div>
+
+                <!-- Cartão: formulário seguro da Stripe -->
+                <div id="pgCartao" style="display:none">
+                  <div class="pg-loading" id="pgLoading" style="display:none"><div class="kw-spin"></div> Cargando el pago seguro…</div>
+                  <div id="stripePg"></div>
+                </div>
+
                 <button class="kw-pay-btn" id="btnPagar" onclick="pagar()" disabled>Pagar</button>
                 <div class="kw-erro" id="erroCheckout"></div>
                 <div class="kw-security-row">
                   <div class="kw-sec-icon"><svg viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></div>
-                  <div class="kw-sec-text">Pago seguro: tus datos de pago están cifrados y no pasan por nuestro servidor.</div>
+                  <div class="kw-sec-text">Pago seguro y cifrado. Los datos de tu tarjeta los procesa Stripe y no pasan por nuestro servidor.</div>
                 </div>
               </div><!-- /paymentMethodCard -->
 
-              <!-- À espera da confirmação -->
+              <!-- Transferência gerada: dados para transferir + espera da confirmação -->
+              <div class="kw-pix-result" id="transfDisplay" style="display:none;margin-top:20px">
+                <div class="kw-pix-title">Transferí para terminar tu compra</div>
+                <div class="kw-pix-sub">Copiá los datos en la app de tu banco o billetera. Transferí el monto exacto.</div>
+                <div class="kw-pix-total" id="transfTotal">$ 0</div>
+                <div id="transfPreparando" class="kw-await-bar" style="display:none"><div class="kw-spin"></div> Generando los datos para transferir…</div>
+                <div id="transfDados" style="display:none">
+                  <div id="transfCvuWrap">
+                    <div class="kw-cc-label">CVU</div>
+                    <div class="kw-cc-box"><div class="kw-cc-text pg-mono" id="transfCvu"></div><button type="button" class="pg-copiar" onclick="copiarDado('transfCvu', this)">Copiar</button></div>
+                  </div>
+                  <div id="transfAliasWrap" style="display:none">
+                    <div class="kw-cc-label">Alias</div>
+                    <div class="kw-cc-box"><div class="kw-cc-text pg-mono" id="transfAlias"></div><button type="button" class="pg-copiar" onclick="copiarDado('transfAlias', this)">Copiar</button></div>
+                  </div>
+                  <div class="kw-cc-label">Monto</div>
+                  <div class="kw-cc-box"><div class="kw-cc-text pg-mono" id="transfMonto"></div><button type="button" class="pg-copiar" onclick="copiarDado('transfMonto', this)">Copiar</button></div>
+                  <div class="pg-titular" id="transfTitular"></div>
+                </div>
+                <a class="kw-pay-btn" id="transfLink" href="#" target="_blank" rel="noopener" style="display:none;text-decoration:none">Ver los datos para transferir</a>
+                <div class="kw-await-bar" id="transfAguarda" style="margin-top:14px"><div class="kw-spin"></div> Esperando tu transferencia… esta página se actualiza sola.</div>
+                <div class="kw-pix-steps">
+                  <div class="kw-pix-steps-title">Cómo pagar</div>
+                  <div class="kw-pix-step"><div class="kw-pix-step-num">1</div><div class="kw-pix-step-txt">Abrí la app de tu banco o billetera y elegí <strong>Transferir</strong>.</div></div>
+                  <div class="kw-pix-step"><div class="kw-pix-step-num">2</div><div class="kw-pix-step-txt">Pegá el <strong>CVU</strong> y transferí el <strong>monto exacto</strong> desde una cuenta a tu nombre.</div></div>
+                  <div class="kw-pix-step"><div class="kw-pix-step-num">3</div><div class="kw-pix-step-txt">Listo: cuando se acredite, te avisamos acá y por correo.</div></div>
+                </div>
+                <div class="kw-falhou" id="transfFalhou" style="display:none">
+                  <div class="kw-falhou-txt" id="transfFalhouTxt"></div>
+                  <button class="kw-pay-btn" onclick="tentarDeNovo()">Generar nuevos datos</button>
+                </div>
+                <button type="button" class="kw-link-btn" id="transfTrocar" onclick="tentarDeNovo()">Prefiero pagar con tarjeta</button>
+              </div>
+
+              <!-- Cartão: à espera da confirmação -->
               <div class="kw-pix-result" id="esperaDisplay" style="display:none;margin-top:20px">
                 <div class="kw-pix-title">Confirmando el pago</div>
-                <div class="kw-pix-sub">Si tu banco te pide confirmación, hazlo en su app. No cierres esta página.</div>
-                <div class="kw-pix-total" id="esperaTotal">0,00 €</div>
+                <div class="kw-pix-sub">No cierres esta página.</div>
+                <div class="kw-pix-total" id="esperaTotal">$ 0</div>
                 <div id="esperaAguarda">
                   <div class="kw-await-bar"><div class="kw-spin"></div> Esperando la confirmación…</div>
                 </div>
                 <div class="kw-falhou" id="esperaFalhou" style="display:none">
                   <div class="kw-falhou-txt" id="esperaFalhouTxt"></div>
-                  <button class="kw-pay-btn" onclick="tentarDeNovo()">Inténtalo de nuevo</button>
+                  <button class="kw-pay-btn" onclick="tentarDeNovo()">Intentar de nuevo</button>
                 </div>
               </div>
-
               <!-- Footer — termos + recaptcha -->
               <div class="kw-footer">
                 <article>
                   <div style="margin-top:6px">
                     <div>Este sitio está protegido por Google reCAPTCHA.</div>
-                    <a href="https://policies.google.com/privacy" target="_blank">Política de privacidad</a> i <a href="https://policies.google.com/terms" target="_blank">Condiciones del servicio</a>.
+                    <a href="https://policies.google.com/privacy" target="_blank">Política de privacidad</a> y <a href="https://policies.google.com/terms" target="_blank">Condiciones del servicio</a>.
                   </div>
                 </article>
               </div>
@@ -1556,7 +1622,7 @@
   <div class="popup-card">
     <div class="popup-icon"><img src="/img/icone-presente.webp" alt="" style="width:56px;height:56px;object-fit:contain" onerror="this.style.display='none'"></div>
     <div class="popup-title">¡Tienes un <em>descuento de Navidad!</em></div>
-    <div class="popup-sub">Por Navidad te regalamos <strong id="popupDesconto">10,00 €</strong> de descuento en el libro, pero <strong>caduca si sales de esta pantalla.</strong></div>
+    <div class="popup-sub">Por Navidad te regalamos <strong id="popupDesconto">$ 15.000</strong> de descuento en el libro, pero <strong>caduca si sales de esta pantalla.</strong></div>
     <button class="popup-btn" onclick="applyDiscount()">Activar mi descuento</button>
   </div>
 </div>
@@ -1574,7 +1640,7 @@
 // ── CAMPANHA — troque aqui na próxima data (Black Friday, Dia das Mães...) ──
 const CAMPANHA = { desconto: 'Descuento de Navidad' };
 // Valores padrão — substituídos pelos do servidor (/config) assim que a página carrega
-const PRICES = { base: 19.90, discount: 10.00, colorir: 2.90, colorirOriginal: 5.90, expressa: 1.90, expressaOriginal: 3.90 };
+const PRICES = { base: 29900, discount: 15000, colorir: 3900, colorirOriginal: 7900, expressa: 2900, expressaOriginal: 5900 };
 let step = 'intro', addons = { colorir: false, expressa: false }, hasDiscount = false;
 const SESSION_EID = 'ev_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
 const TOTAL_STEPS = 11;
@@ -1675,7 +1741,7 @@ function getFbc(){let f=getCookie('_fbc');if(!f){const c=new URLSearchParams(win
 function getUTMsFresh(){const f=capUTMs();if(Object.keys(f).length>Object.keys(UTMs).length)UTMs=f;return UTMs}
 
 function getVal(id){const el=document.getElementById(id);return el?el.value.trim():''}
-function fmtEUR(v){return Number(v||0).toLocaleString('es-ES',{style:'currency',currency:'EUR'})}
+function fmtMoeda(v){return Number(v||0).toLocaleString('es-AR',{style:'currency',currency:'ARS',minimumFractionDigits:0,maximumFractionDigits:Number(v)%1?2:0})}
 function isValidEmail(v){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)}
 
 function childFirstName(){
@@ -1789,8 +1855,8 @@ function goTo(s){
     startLoading();
   }
   if(s==='result'){
-    document.getElementById('price-result').textContent=fmtEUR(calcTotal().tot);
-    const anc=document.getElementById('priceAnchorOld'); if(anc) anc.textContent='Antes '+fmtEUR(PRICES.base)+', ahora solo';
+    document.getElementById('price-result').textContent=fmtMoeda(calcTotal().tot);
+    const anc=document.getElementById('priceAnchorOld'); if(anc) anc.textContent='Antes '+fmtMoeda(PRICES.base)+', ahora solo';
     updatePriceResultTag();
     startUrgencyTimer();
     if(!hasDiscount){ const p=document.getElementById('couponPopup'); setTimeout(()=>{ if(!hasDiscount && step==='result'){ p.style.display='flex'; setTimeout(()=>p.classList.add('active'),10); } },700); }
@@ -1903,12 +1969,12 @@ function calcTotal(){
 }
 function buildReceiptHTML(){
   const c=calcTotal();
-  let h=`<div class="rr sub"><span class="rl">Libro personalizado</span><span class="rv">${fmtEUR(c.sub)}</span></div>`;
+  let h=`<div class="rr sub"><span class="rl">Libro personalizado</span><span class="rv">${fmtMoeda(c.sub)}</span></div>`;
   h+=`<div class="rr disc"><span class="rl">${CAMPANHA.desconto}${hasDiscount?'':' <span style="font-size:10px;opacity:.5">(disponible)</span>'}</span>`;
-  h+=hasDiscount?`<span class="rv">-${fmtEUR(c.disc)}</span></div>`:`<span class="rv" style="opacity:.35">-${fmtEUR(PRICES.discount)}</span></div>`;
-  if(addons.colorir)h+=`<div class="rr add"><span class="rl">Versión para colorear</span><span class="rv">+${fmtEUR(PRICES.colorir)}</span></div>`;
-  if(addons.expressa)h+=`<div class="rr add"><span class="rl">Entrega exprés</span><span class="rv">+${fmtEUR(PRICES.expressa)}</span></div>`;
-  h+=`<div class="rr tot"><span class="rl">Total</span><span class="rv">${fmtEUR(c.tot)}</span></div>`;
+  h+=hasDiscount?`<span class="rv">-${fmtMoeda(c.disc)}</span></div>`:`<span class="rv" style="opacity:.35">-${fmtMoeda(PRICES.discount)}</span></div>`;
+  if(addons.colorir)h+=`<div class="rr add"><span class="rl">Versión para colorear</span><span class="rv">+${fmtMoeda(PRICES.colorir)}</span></div>`;
+  if(addons.expressa)h+=`<div class="rr add"><span class="rl">Entrega exprés</span><span class="rv">+${fmtMoeda(PRICES.expressa)}</span></div>`;
+  h+=`<div class="rr tot"><span class="rl">Total</span><span class="rv">${fmtMoeda(c.tot)}</span></div>`;
   return h;
 }
 function syncReceipt(id){const el=document.getElementById(id);if(el)el.innerHTML=buildReceiptHTML()}
@@ -1927,7 +1993,7 @@ function updatePriceResultTag(){
 }
 function updateReceipts(){
   syncReceipt('rec-11');
-  const pr=document.getElementById('price-result');if(pr)pr.textContent=fmtEUR(calcTotal().tot);
+  const pr=document.getElementById('price-result');if(pr)pr.textContent=fmtMoeda(calcTotal().tot);
   updatePriceResultTag();
 }
 function applyDiscount(){
@@ -1978,7 +2044,7 @@ function getQuizData(){
     moral:             getVal('q-moral'),
     setting:           getVal('q-setting')||getVal('q-setting-custom'),
     setting_is_custom: !!getVal('q-setting-custom'),
-    special_notes:     getVal('q-special')||'Brak',
+    special_notes:     getVal('q-special')||'Ninguna',
     temperamento:      getVal('q-temperamento'),
     preferencia:       getVal('q-preferencia'),
     compromisso:       getVal('q-compromisso'),
@@ -1987,18 +2053,18 @@ function getQuizData(){
     addon_cartinha_noel: obCartinha ? 'Sim':'Não',
     has_discount:      hasDiscount ? 'Sim':'Não',
     total:             calcTotal().tot,
-    idioma:            'es-ES',
-    mercado:           'PL',
+    idioma:            'es-AR',
+    mercado:           'AR',
   };
 }
 
 function togFaq(el){el.parentElement.classList.toggle('open')}
 
+
 // ════════════════════════════════════════════
-//  CHECKOUT — Zenith Elements
-//  O formulário seguro da Zenith abre sozinho e mostra os métodos liberados na conta
-//  (BLIK, cartão…). Os dados de pagamento ficam no formulário da Zenith e nunca passam
-//  pelo nosso servidor. O pedido só fica pago quando o servidor confirma na Zenith.
+//  CHECKOUT — Transferencia (XPag, CVU) o Tarjeta (Stripe Payment Element)
+//  Os dados do cartão ficam nos campos seguros da Stripe e nunca passam pelo nosso servidor.
+//  O pedido só fica pago quando o servidor confirma na XPag/Stripe (webhook ou consulta).
 // ════════════════════════════════════════════
 let obExtras     = false;
 let obCartinha   = false;
@@ -2007,18 +2073,26 @@ let pollingInt   = null;
 let srvCfg       = {};
 
 // Preços dos order bumps — atualizados via /config
-let OB_PRECO = 4.90;
-let OB_CARTINHA_PRECO = 2.90;
+let OB_PRECO = 6900;
+let OB_CARTINHA_PRECO = 3900;
 
 const soDig = v => String(v||'').replace(/\D/g,'');
 const novoId = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
 const ssSet = (k, v) => { try{ sessionStorage.setItem(k, JSON.stringify(v)); }catch(_){} };
 const ssGet = k => { try{ return JSON.parse(sessionStorage.getItem(k) || 'null'); }catch(_){ return null; } };
+const ssDel = k => { try{ sessionStorage.removeItem(k); }catch(_){} };
+const centavos = v => Math.round(Number(v || 0) * 100);
 
 function getCheckoutEmail(){ return (document.getElementById('fEmail')?.value || '').trim(); }
 function getCheckoutNome(){ return (document.getElementById('fNome')?.value || '').replace(/\s+/g, ' ').trim(); }
+function getCuit(){ return soDig(document.getElementById('fCuit')?.value); }
 function nomeValido(n){ const p = n.split(' '); return p.length >= 2 && p.every(x => /^[\p{L}][\p{L}'’-]+$/u.test(x)); }
-function dadosValidos(){ return isValidEmail(getCheckoutEmail()) && nomeValido(getCheckoutNome()); }
+function cuitValido(v){
+  const d = soDig(v); if(!/^\d{11}$/.test(d)) return false;
+  const s = [5,4,3,2,7,6,5,4,3,2].reduce((a, p, i) => a + p * Number(d[i]), 0);
+  let dv = 11 - (s % 11); if(dv === 11) dv = 0;
+  return dv !== 10 && dv === Number(d[10]);
+}
 
 // Falha na página → /admin (Falhas/Logs). Lista fechada de campos.
 function reportarFalha(tipo, extra){
@@ -2056,18 +2130,18 @@ function calcTotalCheckout(){
 
 function syncCheckoutReceipt(){
   const tot = calcTotal();
-  let h = `<div class="rr sub"><span class="rl">Libro personalizado</span><span class="rv">${fmtEUR(tot.sub)}</span></div>`;
+  let h = `<div class="rr sub"><span class="rl">Libro personalizado</span><span class="rv">${fmtMoeda(tot.sub)}</span></div>`;
   h += `<div class="rr disc"><span class="rl">${CAMPANHA.desconto}${hasDiscount?'':' <span style="font-size:10px;opacity:.5">(disponible)</span>'}</span>`;
-  h += hasDiscount ? `<span class="rv">-${fmtEUR(tot.disc)}</span></div>` : `<span class="rv" style="opacity:.35">-${fmtEUR(PRICES.discount)}</span></div>`;
-  if(addons.colorir)  h += `<div class="rr add"><span class="rl">Versión para colorear</span><span class="rv">+${fmtEUR(PRICES.colorir)}</span></div>`;
-  if(addons.expressa) h += `<div class="rr add"><span class="rl">Entrega exprés</span><span class="rv">+${fmtEUR(PRICES.expressa)}</span></div>`;
-  if(obExtras)        h += `<div class="rr add"><span class="rl">+2 cuentos extra</span><span class="rv">+${fmtEUR(OB_PRECO)}</span></div>`;
-  if(obCartinha)      h += `<div class="rr add"><span class="rl">Carta de Papá Noel</span><span class="rv">+${fmtEUR(OB_CARTINHA_PRECO)}</span></div>`;
+  h += hasDiscount ? `<span class="rv">-${fmtMoeda(tot.disc)}</span></div>` : `<span class="rv" style="opacity:.35">-${fmtMoeda(PRICES.discount)}</span></div>`;
+  if(addons.colorir)  h += `<div class="rr add"><span class="rl">Versión para colorear</span><span class="rv">+${fmtMoeda(PRICES.colorir)}</span></div>`;
+  if(addons.expressa) h += `<div class="rr add"><span class="rl">Entrega exprés</span><span class="rv">+${fmtMoeda(PRICES.expressa)}</span></div>`;
+  if(obExtras)        h += `<div class="rr add"><span class="rl">+2 cuentos extra</span><span class="rv">+${fmtMoeda(OB_PRECO)}</span></div>`;
+  if(obCartinha)      h += `<div class="rr add"><span class="rl">Carta de Papá Noel</span><span class="rv">+${fmtMoeda(OB_CARTINHA_PRECO)}</span></div>`;
   const totalFinal = calcTotalCheckout();
-  h += `<div class="rr tot"><span class="rl">Total</span><span class="rv">${fmtEUR(totalFinal)}</span></div>`;
+  h += `<div class="rr tot"><span class="rl">Total</span><span class="rv">${fmtMoeda(totalFinal)}</span></div>`;
   const el = document.getElementById('rec-checkout');
   if(el) el.innerHTML = h;
-  if(typeof pg !== 'undefined'){ btnPagar(pg.estado); agendarSessao(); }
+  if(typeof pg !== 'undefined') atualizarPg();
 }
 
 function showErroCheckout(txt){
@@ -2080,291 +2154,337 @@ function marcarCampo(id, erro){ const w=document.getElementById(id)?.closest('.k
 
 const SPIN = txt => `<div style="width:16px;height:16px;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:spinAnim .6s linear infinite"></div> ${txt}`;
 
-// Tudo o que muda a sessão (valor, cliente). Se mudar, a sessão é refeita.
+// Tudo o que muda a cobrança (método, valor, cliente). Se mudar, abre-se outra tentativa.
 function assinaturaPedido(){
-  return JSON.stringify([getCheckoutEmail().toLowerCase(), getCheckoutNome(), calcTotalCheckout(), hasDiscount, addons.colorir, addons.expressa, obExtras, obCartinha]);
+  return JSON.stringify([pg.metodo, getCheckoutEmail().toLowerCase(), getCheckoutNome(), pg.metodo === 'transferencia' ? getCuit() : '', calcTotalCheckout(), hasDiscount, addons.colorir, addons.expressa, obExtras, obCartinha]);
 }
 
-// ══════════════════════ ZENITH ELEMENTS ══════════════════════
-const pg = { el: null, sessao: null, assinatura: null, intencao: null, carregando: false, timer: null, estado: 'bloqueado', vigia: null, expira: null, manterErro: false };
-function elementsDisponivel(){
-  return (srvCfg.metodos || []).length > 0 && (srvCfg.elements?.origins || []).includes(window.location.origin);
-}
-let _zenSdk = null;
-function carregarSdkZenith(){
-  if(window.ZenithElements) return Promise.resolve();
-  const url = srvCfg.elements?.sdk || '';
-  if(!/^https:\/\/api\.zenithworld\.com\.br\//.test(url)) return Promise.reject(new Error('El pago no está disponible en este momento.'));
-  if(_zenSdk) return _zenSdk;
-  _zenSdk = new Promise((res, rej)=>{
-    const s = document.createElement('script');
-    s.src = url; s.onload = res;
-    s.onerror = ()=>{ _zenSdk = null; rej(new Error('No se pudo cargar el pago. Revisa tu conexión e inténtalo de nuevo.')); };
-    document.head.appendChild(s);
-  });
-  return _zenSdk;
-}
+// ══════════════════════ PAGAMENTO ══════════════════════
+const pg = { metodo: null, intencao: null, estado: 'bloqueado', stripe: null, elements: null, pe: null, peOk: false, timerInstr: null };
+const metodoLigado = m => !!(srvCfg.metodos && srvCfg.metodos[m]);
+
 function avisoPg(txt, erro){ const a = document.getElementById('pgAviso'); a.textContent = txt || ''; a.style.display = txt ? 'block' : 'none'; a.classList.toggle('erro', !!erro); }
-// O que falta para abrir o pagamento, dito de forma específica (a Zenith recusa nomes falsos ou com números)
+// O que falta para pagar, dito de forma específica
 function motivoDados(){
   const email = getCheckoutEmail(), nome = getCheckoutNome();
-  if(!email && !nome) return { txt: 'Escribe tu correo y tu nombre y apellidos para ver los métodos de pago.' };
-  if(!isValidEmail(email)) return { txt: email ? 'Revisa tu correo: parece que no es correcto.' : 'Escribe tu correo para ver los métodos de pago.', campo: email ? 'fEmail' : null };
-  if(!nome) return { txt: 'Escribe tu nombre y apellidos para ver los métodos de pago.' };
-  if(/[0-9]/.test(nome)) return { txt: 'El nombre no puede contener números. Escribe tus datos reales, p. ej. María García.', campo: 'fNome' };
-  if(nome.split(' ').length < 2) return { txt: 'Escribe tu nombre y apellido (al menos dos palabras), p. ej. María García.', campo: 'fNome' };
-  return { txt: 'El nombre solo puede contener letras, p. ej. María García.', campo: 'fNome' };
+  if(!isValidEmail(email)) return { txt: email ? 'Revisá tu correo: parece que no es correcto.' : 'Ingresá tu correo para recibir el libro.', campo: 'fEmail' };
+  if(!nome) return { txt: 'Ingresá tu nombre y apellido.', campo: 'fNome' };
+  if(/[0-9]/.test(nome)) return { txt: 'El nombre no puede tener números. Ingresá tus datos reales, p. ej. María González.', campo: 'fNome' };
+  if(!nomeValido(nome)) return { txt: 'Ingresá tu nombre y apellido (al menos dos palabras), p. ej. María González.', campo: 'fNome' };
+  if(pg.metodo === 'transferencia' && getCuit() && !cuitValido(getCuit())) return { txt: 'Revisá el CUIT/CUIL: tiene que tener 11 números (o dejalo vacío).', campo: 'fCuit' };
+  return null;
 }
 function btnPagar(estado){
   pg.estado = estado;
   const b = document.getElementById('btnPagar'); if(!b) return;
-  const preco = fmtEUR(calcTotalCheckout());
+  const preco = fmtMoeda(calcTotalCheckout());
+  b.style.display = pg.metodo ? '' : 'none';
   if(estado === 'carregando'){ b.disabled = true; b.innerHTML = SPIN('Cargando el pago…'); }
-  else if(estado === 'pagando'){ b.disabled = true; b.innerHTML = SPIN('Procesando el pago…'); }
-  else { b.disabled = estado !== 'pronto'; b.textContent = 'Pagar · ' + preco; }
-}
-function desmontarPg(){
-  clearTimeout(pg.vigia); clearTimeout(pg.expira);
-  try{ pg.el && pg.el.destroy(); }catch(_){}
-  Object.assign(pg, { el: null, sessao: null, assinatura: null });
-  document.getElementById('zenithPg').innerHTML = '';
-  document.getElementById('pgLoading').style.display = 'none';
-  document.getElementById('pgAcao').style.display = 'none';
-  document.getElementById('pgTroca').style.display = 'none';
-  btnPagar('bloqueado');
+  else if(estado === 'pagando'){ b.disabled = true; b.innerHTML = SPIN(pg.metodo === 'transferencia' ? 'Generando los datos…' : 'Procesando el pago…'); }
+  else { b.disabled = estado !== 'pronto'; b.textContent = (pg.metodo === 'transferencia' ? 'Generar datos para transferir · ' : 'Pagar · ') + preco; }
 }
 
-// Abre (ou refaz) o formulário quando o checkout está visível e os dados estão completos
-function agendarSessao(){
-  clearTimeout(pg.timer);
-  if(step !== 'checkout' || pollingInt) return;
-  if(!elementsDisponivel()){ desmontarPg(); avisoPg(srvCfg.metodos ? 'El pago no está disponible en este momento. Inténtalo de nuevo en unos minutos.' : ''); return; }
-  if(!dadosValidos()){ desmontarPg(); const m = motivoDados(); avisoPg(m.txt, !!m.campo); return; }
-  if(pg.el && pg.assinatura === assinaturaPedido()) return;
-  pg.timer = setTimeout(prepararPagamento, 300);
+function escolherMetodo(m){
+  if(!metodoLigado(m)) return;
+  pg.metodo = m;
+  hideErroCheckout();
+  document.getElementById('mTransf').classList.toggle('sel', m === 'transferencia');
+  document.getElementById('mCartao').classList.toggle('sel', m === 'cartao');
+  document.getElementById('mTransf').setAttribute('aria-checked', m === 'transferencia');
+  document.getElementById('mCartao').setAttribute('aria-checked', m === 'cartao');
+  document.getElementById('pgTransf').style.display = m === 'transferencia' ? 'block' : 'none';
+  document.getElementById('pgCartao').style.display = m === 'cartao' ? 'block' : 'none';
+  if(m === 'cartao') montarCartao(); else btnPagar('pronto');
 }
 
-async function prepararPagamento(tentativa){
-  if(pg.carregando){ agendarSessao(); return; }
-  if(!dadosValidos()) return;
-  const email = getCheckoutEmail(), nome = getCheckoutNome();
-  desmontarPg(); avisoPg('');
-  if(pg.manterErro) pg.manterErro = false; else hideErroCheckout();
-  pg.carregando = true;
+// Mostra só os métodos ligados no servidor; escolhe a transferência por padrão
+function atualizarPg(){
+  if(step !== 'checkout') return;
+  const t = metodoLigado('transferencia'), c = metodoLigado('cartao');
+  document.getElementById('mTransf').style.display = t ? '' : 'none';
+  document.getElementById('mCartao').style.display = c ? '' : 'none';
+  if(!t && !c){ avisoPg(srvCfg.metodos ? 'El pago no está disponible en este momento. Intentá de nuevo en unos minutos.' : 'Cargando…'); btnPagar('bloqueado'); return; }
+  avisoPg('');
+  if(!pg.metodo || !metodoLigado(pg.metodo)) return escolherMetodo(t ? 'transferencia' : 'cartao');
+  if(pg.elements) try{ pg.elements.update({ amount: centavos(calcTotalCheckout()) }); }catch(_){}
+  if(pg.estado !== 'pagando' && pg.estado !== 'carregando') btnPagar(pg.metodo === 'cartao' && !pg.peOk ? 'bloqueado' : 'pronto');
+}
+
+// ── Stripe ──
+let _stripeJs = null;
+function carregarStripeJs(){
+  if(window.Stripe) return Promise.resolve();
+  if(_stripeJs) return _stripeJs;
+  _stripeJs = new Promise((res, rej)=>{
+    const s = document.createElement('script');
+    s.src = 'https://js.stripe.com/v3/'; s.onload = res;
+    s.onerror = ()=>{ _stripeJs = null; rej(new Error('No se pudo cargar el pago con tarjeta. Revisá tu conexión e intentá de nuevo.')); };
+    document.head.appendChild(s);
+  });
+  return _stripeJs;
+}
+async function montarCartao(){
+  if(pg.pe){ btnPagar(pg.peOk ? 'pronto' : 'carregando'); return; }
   btnPagar('carregando');
   document.getElementById('pgLoading').style.display = 'flex';
-  const ass = assinaturaPedido();
   try{
-    if(!pg.intencao || pg.intencao.assinatura !== ass) pg.intencao = { id: novoId(), assinatura: ass };
-    const quizData = getQuizData();
-    quizData.email = email; quizData.email_quiz = getVal('q-email'); quizData.event_id = SESSION_EID;
-    quizData.addon_cartinha_noel = obCartinha ? 'Sim' : 'Não';
-    const r = await fetch('/criar-sessao-pagamento', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ intentId: pg.intencao.id, email, nome, quizData, utms: getUTMsFresh(), eventId: SESSION_EID, fbp: getFbp(), fbc: getFbc(),
-        obExtras, obCartinha, addon_colorir: addons.colorir, addon_expressa: addons.expressa }),
-    }).catch(()=>{ throw new Error('Sin conexión a internet. Revisa tu red e inténtalo de nuevo.'); });
-    const d = await r.json().catch(()=>({}));
-    if(d.code === 'INTENCAO_ALTERADA' && !tentativa){ pg.intencao = null; pg.carregando = false; return prepararPagamento(1); }
-    if(d.code === 'EMAIL_INVALIDO') marcarCampo('fEmail', true);
-    if(d.code === 'NOME_INVALIDO') marcarCampo('fNome', true);
-    if(!r.ok || !d.elementSessionId) throw new Error(d.erro || 'El pago no está disponible en este momento. Inténtalo de nuevo en unos minutos.');
-    // a sessão está presa a uma origin: só monta se for exatamente esta página
-    if(d.origin !== window.location.origin){ reportarFalha('sessao_origin', { erroMensagem: window.location.origin }); throw new Error('El pago no está disponible en esta dirección.'); }
-    if(ass !== assinaturaPedido()){ pg.carregando = false; return agendarSessao(); } // mudou enquanto carregava
-    await carregarSdkZenith();
-    pg.sessao = d; pg.assinatura = ass;
-    ssSet('sh_pg', { ref: d.reference, email, total: d.total });
-    const el = window.ZenithElements.create({
-      elementSessionId: d.elementSessionId, clientToken: d.clientToken, elementUrl: d.elementUrl,
-      returnUrl: `${window.location.origin}/?retorno=pagamento&ref=${encodeURIComponent(d.reference)}&cs={CHECKOUT_SESSION_ID}`,
-      redirectOnSuccess: false, locale: 'es',
-      appearance: { theme: 'light', primaryColor: '#28b463', borderRadius: 8, showHeader: false },
+    await carregarStripeJs();
+    if(pg.pe) return;
+    pg.stripe = pg.stripe || window.Stripe(srvCfg.stripe.pk, { locale: 'es-419' });
+    // "deferred intent": o formulário abre já; o PaymentIntent (valor calculado no servidor) só é criado ao pagar
+    pg.elements = pg.stripe.elements({
+      mode: 'payment', amount: centavos(calcTotalCheckout()), currency: 'ars', paymentMethodTypes: ['card'],
+      appearance: { theme: 'stripe', variables: { colorPrimary: '#28b463', borderRadius: '6px', fontFamily: 'system-ui, -apple-system, sans-serif' } },
     });
-    // Pagamento iniciado (BLIK enviado ao banco / 3D Secure) ou aceite = compra nos pixels, uma vez
-    let comecou = false; // o pagamento chegou ao banco (BLIK enviado / 3D Secure)
-    const iniciado = (checkoutId) => { comecou = true; pedidoId = d.reference; dispararCompra({ id: d.reference, total: d.total }, email); vincular(d.reference, checkoutId); };
-    // O botão libera assim que o formulário carrega (os campos do cartão só carregam ao abrir a aba do cartão).
-    el.on('ready', () => {
-      document.getElementById('pgLoading').style.display = 'none';
-      if(pg.estado !== 'pagando') btnPagar('pronto');
-    });
-    el.on('requires_action', (a) => {
-      document.getElementById('pgAcao').style.display = 'block';
-      iniciado(a && (a.checkoutSessionId || a.checkoutId));
-      if(!pollingInt) startPolling(d.reference, email, 4000);
-    });
-    // BLIK/3D Secure fora da página: a Zenith leva o cliente ao banco logo a seguir — conta como pagamento gerado já aqui
-    el.on('authentication_redirect', (a) => { clearTimeout(pg.vigia); iniciado(a && (a.checkoutSessionId || a.checkoutId)); });
-    el.on('payment_succeeded', (res) => {
-      // aceite no browser ≠ pago: mostra a espera e deixa o servidor confirmar na Zenith
-      clearTimeout(pg.vigia);
-      iniciado(res && (res.checkoutSessionId || res.checkoutId));
-      mostrarAguardando(d.total);
-      startPolling(d.reference, email, 3000);
-    });
-    el.on('payment_failed', (f) => {
-      const code = String((f && (f.code || f.failureCode)) || '');
-      clearTimeout(pg.vigia);
-      reportarFalha('pagamento_falhou', { checkout: d.reference, erroCodigo: code || undefined, erroMensagem: f && (f.message || f.failureMessage) });
-      const r = reacaoFalha(code.toLowerCase(), comecou);
-      if(r === 'corrigir'){ btnPagar('pronto'); showErroCheckout('Completa los datos de pago en el formulario de arriba y vuelve a pulsar.'); return; }
-      if(r === 'aguardar'){
-        // o pagamento pode já estar no banco: não abre outro (evita cobrar duas vezes); a página avança sozinha
-        document.getElementById('pgAcao').style.display = 'block';
-        document.getElementById('pgTroca').style.display = code.toLowerCase() === 'element_session_not_ready' ? 'block' : 'none';
-        document.getElementById('pgAcao').scrollIntoView({ behavior: 'smooth', block: 'center' });
-        if(!pollingInt) startPolling(d.reference, email, 4000);
-        return;
-      }
-      // recusado: a sessão processada não pode ser reaproveitada, abre uma nova
-      pararPedido(); pg.intencao = null; desmontarPg();
-      showErroCheckout('El pago no se ha completado (por ejemplo, el banco lo rechazó). No se ha cobrado nada: puedes intentarlo de nuevo.');
-      pg.manterErro = true;
-      agendarSessao();
-    });
-    // a sessão vale 15 min até o pagamento começar: renova antes de expirar (o cliente não vê erro ao clicar tarde)
-    const restante = Date.parse(d.expiresAt || 0) - Date.now() - 60e3;
-    if(restante > 0) pg.expira = setTimeout(() => { if(!comecou && pg.el === el && pg.estado !== 'pagando'){ pg.intencao = null; prepararPagamento(); } }, restante);
-    el.mount('#zenithPg');
-    pg.el = el;
+    pg.pe = pg.elements.create('payment', { fields: { billingDetails: { name: 'never', email: 'never' } }, layout: 'tabs' });
+    pg.pe.on('ready', ()=>{ pg.peOk = true; document.getElementById('pgLoading').style.display = 'none'; if(pg.metodo === 'cartao' && pg.estado !== 'pagando') btnPagar('pronto'); });
+    pg.pe.on('loaderror', (e)=>{ reportarFalha('stripe_js', { erroMensagem: e?.error?.message }); document.getElementById('pgLoading').style.display = 'none'; btnPagar('bloqueado'); avisoPg('No se pudo cargar el pago con tarjeta. Probá con transferencia o intentá en unos minutos.', true); });
+    pg.pe.mount('#stripePg');
   }catch(err){
-    desmontarPg();
-    avisoPg(err.message || 'El pago no está disponible en este momento. Inténtalo de nuevo en unos minutos.');
-  }finally{
-    pg.carregando = false;
+    document.getElementById('pgLoading').style.display = 'none';
+    reportarFalha('stripe_js', { erroMensagem: err.message });
+    avisoPg(err.message, true); btnPagar('bloqueado');
   }
 }
 
-// Como reagir a uma falha do formulário (pelo code da Zenith):
-//  corrigir → nada foi enviado ao banco (campo em falta/inválido): o cliente corrige no mesmo formulário
-//  aguardar → o pagamento pode estar em curso (BLIK enviado e o cliente tentou trocar de método;
-//             autorização não confirmada): não cria outra cobrança, espera a confirmação
-//  recusado → recusa real (PIN errado, banco, cartão): formulário novo para tentar de novo
-function reacaoFalha(code, comecou){
-  if(code === 'card_authorization_not_confirmed' || code === 'payment_processing_error') return 'aguardar';
-  if(code === 'element_session_not_ready') return comecou ? 'aguardar' : 'corrigir';
-  if(!comecou && /invalid|required|incomplete|missing|empty/.test(code)) return 'corrigir';
-  return 'recusado';
+// Cria (ou reaproveita) a cobrança no servidor. O mesmo intentId nunca cobra duas vezes.
+async function iniciarCobranca(tentativa){
+  const ass = assinaturaPedido();
+  if(!pg.intencao || pg.intencao.assinatura !== ass) pg.intencao = { id: novoId(), assinatura: ass };
+  const quizData = getQuizData();
+  quizData.email = getCheckoutEmail(); quizData.email_quiz = getVal('q-email'); quizData.event_id = SESSION_EID;
+  quizData.addon_cartinha_noel = obCartinha ? 'Sim' : 'Não';
+  const r = await fetch('/pagamento/iniciar', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ intentId: pg.intencao.id, metodo: pg.metodo, email: getCheckoutEmail(), nome: getCheckoutNome(), documento: pg.metodo === 'transferencia' ? getCuit() : '',
+      quizData, utms: getUTMsFresh(), eventId: SESSION_EID, fbp: getFbp(), fbc: getFbc(),
+      obExtras, obCartinha, addon_colorir: addons.colorir, addon_expressa: addons.expressa }),
+  }).catch(()=>{ throw new Error('Sin conexión a internet. Revisá tu red e intentá de nuevo.'); });
+  const d = await r.json().catch(()=>({}));
+  if(d.code === 'INTENCAO_ALTERADA' && !tentativa){ pg.intencao = null; return iniciarCobranca(1); }
+  if(d.code === 'EMAIL_INVALIDO') marcarCampo('fEmail', true);
+  if(d.code === 'NOME_INVALIDO') marcarCampo('fNome', true);
+  if(d.code === 'CUIT_INVALIDO') marcarCampo('fCuit', true);
+  if(!r.ok || !d.reference) throw new Error(d.erro || 'El pago no está disponible en este momento. Intentá de nuevo en unos minutos.');
+  return d;
 }
 
-function novaTentativa(){
-  clearTimeout(pg.vigia);
-  pararPedido();
-  reportarFalha('pagamento_falhou', { checkout: pg.sessao?.reference, erroMensagem: 'Cliente pediu nova tentativa (PIN errado / sem resposta)' });
-  pg.intencao = null;
-  desmontarPg(); hideErroCheckout();
-  prepararPagamento();
-}
-
-function pagar(){
+async function pagar(){
   hideErroCheckout();
-  if(!isValidEmail(getCheckoutEmail())){ reportarFalha('email_invalido'); marcarCampo('fEmail', true); showErroCheckout('Introduce un correo válido.'); document.getElementById('fEmail').focus(); return; }
-  if(!nomeValido(getCheckoutNome())){ reportarFalha('nome_invalido'); marcarCampo('fNome', true); showErroCheckout('Introduce tu nombre y apellidos (p. ej. María García).'); document.getElementById('fNome').focus(); return; }
-  if(!pg.el || pg.assinatura !== assinaturaPedido()){ prepararPagamento(); return; }
-  if(pg.estado !== 'pronto') return;
+  if(!pg.metodo || pg.estado === 'pagando' || pg.estado === 'carregando') return;
+  const m = motivoDados();
+  if(m){
+    if(m.campo === 'fEmail') reportarFalha('email_invalido'); else if(m.campo === 'fNome') reportarFalha('nome_invalido');
+    marcarCampo(m.campo, true); showErroCheckout(m.txt); document.getElementById(m.campo)?.focus(); return;
+  }
+  const email = getCheckoutEmail();
+  if(pg.metodo === 'transferencia'){
+    btnPagar('pagando');
+    try{
+      const d = await iniciarCobranca();
+      pedidoId = d.reference;
+      ssSet('sh_pg', { ref: d.reference, metodo: 'transferencia', email, total: d.total, instrucao: d.instrucao || null, em: Date.now() });
+      mostrarTransferencia(d.total, d.instrucao);
+      startPolling(d.reference, email, 4000, 60 * 60e3);
+    }catch(err){ showErroCheckout(err.message); }
+    finally{ if(pg.estado === 'pagando') btnPagar('pronto'); }
+    return;
+  }
+  // Cartão
+  if(!pg.pe || !pg.peOk) return;
   btnPagar('pagando');
-  pg.el.confirm();
-  // se o formulário não responder (ex.: campo em falta dentro dele), volta a liberar o botão
-  clearTimeout(pg.vigia);
-  pg.vigia = setTimeout(()=>{ if(pg.estado === 'pagando' && !pollingInt) document.getElementById('pgAcao').style.display = 'block'; }, 12000);
+  try{
+    const { error: errForm } = await pg.elements.submit(); // valida os campos do cartão antes de criar a cobrança
+    if(errForm){ btnPagar('pronto'); showErroCheckout(errForm.message || 'Revisá los datos de la tarjeta.'); return; }
+    const d = await iniciarCobranca();
+    pedidoId = d.reference;
+    ssSet('sh_pg', { ref: d.reference, metodo: 'cartao', email, total: d.total, em: Date.now() });
+    const { error, paymentIntent } = await pg.stripe.confirmPayment({
+      elements: pg.elements, clientSecret: d.clientSecret, redirect: 'if_required',
+      confirmParams: {
+        return_url: `${window.location.origin}/?retorno=cartao&ref=${encodeURIComponent(d.reference)}`,
+        payment_method_data: { billing_details: { name: getCheckoutNome(), email } },
+      },
+    });
+    if(error){
+      // recusa ou dado errado: o mesmo PaymentIntent aceita outra tentativa no mesmo formulário
+      reportarFalha('pagamento_falhou', { checkout: d.reference, erroCodigo: error.decline_code || error.code, erroMensagem: error.message });
+      btnPagar('pronto');
+      showErroCheckout((error.message || 'El pago no se completó.') + ' No se te cobró nada: podés intentar de nuevo o pagar por transferencia.');
+      return;
+    }
+    if(paymentIntent && (paymentIntent.status === 'succeeded' || paymentIntent.status === 'processing')){
+      mostrarAguardando(d.total);
+      startPolling(d.reference, email, 2500, 10 * 60e3);
+    } else {
+      btnPagar('pronto');
+      showErroCheckout('El pago no se completó. No se te cobró nada: podés intentar de nuevo.');
+    }
+  }catch(err){
+    btnPagar('pronto'); showErroCheckout(err.message);
+  }
 }
 
-// Liga o checkout ao pedido no servidor (o servidor confere na Zenith antes de aceitar)
-function vincular(ref, checkoutId){
-  if(checkoutId && /CHECKOUT_SESSION_ID/.test(checkoutId)) checkoutId = null;
-  fetch('/pagamento/vincular', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reference: ref, checkoutId: checkoutId || undefined }) }).catch(()=>{});
+// ── Transferência: mostra o CVU/alias (ou o link da XPag) ──
+function mostrarTransferencia(total, instr){
+  document.getElementById('paymentMethodCard').style.display = 'none';
+  document.getElementById('esperaDisplay').style.display = 'none';
+  document.getElementById('transfFalhou').style.display = 'none';
+  document.getElementById('transfAguarda').style.display = 'flex';
+  document.getElementById('transfTotal').textContent = fmtMoeda(total);
+  document.getElementById('transfMonto').textContent = String(Math.round(Number(total) * 100) % 100 ? Number(total).toFixed(2).replace('.', ',') : Math.round(Number(total)));
+  document.getElementById('transfTrocar').style.display = metodoLigado('cartao') ? '' : 'none';
+  document.getElementById('transfDisplay').style.display = 'block';
+  pintarInstrucao(instr);
+  document.getElementById('transfDisplay').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function pintarInstrucao(instr){
+  const tem = instr && (instr.cvu || instr.alias || instr.checkoutUrl);
+  clearTimeout(pg.timerInstr);
+  document.getElementById('transfPreparando').style.display = tem ? 'none' : 'flex';
+  document.getElementById('transfDados').style.display = instr && (instr.cvu || instr.alias) ? 'block' : 'none';
+  if(!tem){
+    // o CVU chega em ~2 s; se não chegar em 40 s, oferece tentar de novo
+    pg.timerInstr = setTimeout(()=>{
+      if(document.getElementById('transfPreparando').style.display === 'none') return;
+      document.getElementById('transfPreparando').style.display = 'none';
+      document.getElementById('transfAguarda').style.display = 'none';
+      document.getElementById('transfFalhouTxt').textContent = 'No pudimos generar los datos para transferir. No se te cobró nada: intentá de nuevo.';
+      document.getElementById('transfFalhou').style.display = 'block';
+      pararPedido();
+    }, 40000);
+    return;
+  }
+  document.getElementById('transfCvuWrap').style.display = instr.cvu ? '' : 'none';
+  document.getElementById('transfCvu').textContent = instr.cvu || '';
+  document.getElementById('transfAliasWrap').style.display = instr.alias ? '' : 'none';
+  document.getElementById('transfAlias').textContent = instr.alias || '';
+  document.getElementById('transfTitular').textContent = [instr.titular && 'Titular: ' + instr.titular, instr.banco].filter(Boolean).join(' · ');
+  const link = document.getElementById('transfLink');
+  if(instr.checkoutUrl && /^https:\/\//.test(instr.checkoutUrl) && !instr.cvu){ link.href = instr.checkoutUrl; link.style.display = 'flex'; } else link.style.display = 'none';
+  const salvo = ssGet('sh_pg'); if(salvo && salvo.ref === pedidoId && !salvo.instrucao) ssSet('sh_pg', { ...salvo, instrucao: instr });
+}
+function copiarDado(id, btn){
+  const txt = document.getElementById(id).textContent.trim();
+  const ok = ()=>{ const o = btn.textContent; btn.textContent = '¡Copiado!'; setTimeout(()=>{ btn.textContent = o; }, 1800); };
+  if(navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(txt).then(ok, ()=>{});
+  else { const t = document.createElement('textarea'); t.value = txt; document.body.appendChild(t); t.select(); try{ document.execCommand('copy'); ok(); }catch(_){} t.remove(); }
 }
 
-// Pagamento iniciado = compra (Meta + TikTok), uma vez por pedido
+// Compra (Meta + TikTok) quando o pagamento é CONFIRMADO, uma vez por pedido.
+// O servidor envia a mesma compra pela API de Conversões com o mesmo eventID (a Meta conta uma vez).
 function dispararCompra(d, email){
   if(window._compras && window._compras[d.id]) return;
   (window._compras ||= {})[d.id] = 1;
-  window.fbq && fbq('track','Purchase',{value:d.total,currency:'EUR',content_name:'Tu Historia'},{eventID:'purchase_'+d.id});
-  window.clarity && clarity('event','pagamento_iniciado');
+  window.fbq && fbq('track','Purchase',{value:d.total,currency:'ARS',content_name:'Tu Historia'},{eventID:'purchase_'+d.id});
+  window.clarity && clarity('event','pagamento_pago');
   if(window.ttq && srvCfg.tiktokPixelId){
-    ttq.identify({ email: email.trim().toLowerCase() });
-    ttq.track('CompletePayment',{ value:d.total, currency:'EUR', content_type:'product', contents:[{ content_id:'tu-historia', content_name:'Tu Historia', quantity:1, price:d.total }] },{ event_id:'purchase_'+d.id });
+    if(email) ttq.identify({ email: email.trim().toLowerCase() });
+    ttq.track('CompletePayment',{ value:d.total, currency:'ARS', content_type:'product', contents:[{ content_id:'tu-historia', content_name:'Tu Historia', quantity:1, price:d.total }] },{ event_id:'purchase_'+d.id });
   }
 }
 
-// Mudou o e-mail ou o nome → refaz a sessão (com uma pequena pausa enquanto escreve)
 // ao sair do campo, se o dado estiver errado, o campo fica vermelho
-['fEmail', 'fNome'].forEach(id => document.getElementById(id)?.addEventListener('blur', ()=>{ const m = motivoDados(); if(m.campo === id) marcarCampo(id, true); }));
-['fEmail', 'fNome'].forEach(id => document.getElementById(id)?.addEventListener('input', ()=>{ marcarCampo(id, false); hideErroCheckout(); agendarSessao(); }));
+['fEmail', 'fNome', 'fCuit'].forEach(id => document.getElementById(id)?.addEventListener('blur', ()=>{ const m = motivoDados(); if(m && m.campo === id && document.getElementById(id).value) marcarCampo(id, true); }));
+['fEmail', 'fNome', 'fCuit'].forEach(id => document.getElementById(id)?.addEventListener('input', ()=>{ marcarCampo(id, false); hideErroCheckout(); }));
 
 function mostrarAguardando(total){
-  document.getElementById('esperaTotal').textContent = fmtEUR(total);
+  document.getElementById('esperaTotal').textContent = fmtMoeda(total);
   document.getElementById('esperaAguarda').style.display = 'block';
   document.getElementById('esperaFalhou').style.display = 'none';
   document.getElementById('paymentMethodCard').style.display = 'none';
+  document.getElementById('transfDisplay').style.display = 'none';
   document.getElementById('esperaDisplay').style.display = 'block';
   document.getElementById('esperaDisplay').scrollIntoView({behavior:'smooth',block:'start'});
 }
 function mostrarFalha(){
   pararPedido();
   pg.intencao = null;
-  // ainda no formulário (BLIK enviado e recusado/expirado no banco): avisa ali e abre um formulário novo
-  if(document.getElementById('esperaDisplay').style.display !== 'block'){
-    desmontarPg();
-    showErroCheckout('El pago no se ha confirmado (por ejemplo, el banco lo rechazó). No se ha cobrado nada: puedes intentarlo de nuevo.');
-    pg.manterErro = true;
-    agendarSessao();
+  ssDel('sh_pg');
+  if(document.getElementById('transfDisplay').style.display === 'block'){
+    document.getElementById('transfAguarda').style.display = 'none';
+    document.getElementById('transfFalhouTxt').textContent = 'La transferencia venció o no se acreditó. Si ya transferiste, escribinos con el comprobante; si no, generá nuevos datos.';
+    document.getElementById('transfFalhou').style.display = 'block';
     return;
   }
   document.getElementById('esperaAguarda').style.display = 'none';
-  document.getElementById('esperaFalhouTxt').textContent = 'El pago no se ha confirmado. No se ha cobrado nada: inténtalo de nuevo.';
+  document.getElementById('esperaFalhouTxt').textContent = 'El pago no se confirmó. No se te cobró nada: intentá de nuevo.';
   document.getElementById('esperaFalhou').style.display = 'block';
 }
 function pararPedido(){ if(pollingInt){ clearInterval(pollingInt); pollingInt = null; } }
 function voltarAoPagamento(){
-  pararPedido();
+  pararPedido(); clearTimeout(pg.timerInstr);
   document.getElementById('esperaDisplay').style.display = 'none';
+  document.getElementById('transfDisplay').style.display = 'none';
   document.getElementById('paymentMethodCard').style.display = 'block';
 }
-function tentarDeNovo(){ voltarAoPagamento(); desmontarPg(); pg.intencao = null; agendarSessao(); }
+function tentarDeNovo(){
+  const eraTransf = document.getElementById('transfDisplay').style.display === 'block';
+  voltarAoPagamento(); pg.intencao = null; pedidoId = null; ssDel('sh_pg');
+  if(eraTransf && metodoLigado('cartao')) escolherMetodo('cartao'); else atualizarPg();
+  document.getElementById('paymentMethodCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
 
-function irParaAprovado(email){
+function irParaAprovado(email, total){
   pararPedido();
-  document.getElementById('okEmail').textContent = email || 'e-mail podany przy zakupie';
-  window.clarity && clarity('event','pagamento_pago');
+  const salvo = ssGet('sh_pg');
+  if(pedidoId) dispararCompra({ id: pedidoId, total: total || (salvo && salvo.ref === pedidoId ? salvo.total : calcTotalCheckout()) }, email);
+  ssDel('sh_pg');
+  document.getElementById('okEmail').textContent = email || 'el correo que ingresaste';
   goTo('aprovado');
 }
 
-// ── POLLING — o servidor confirma pela Zenith (webhook ou consulta autenticada) ──
-function startPolling(id, email, intervaloMs){
+// ── POLLING — o servidor confirma na XPag/Stripe (webhook ou consulta autenticada) ──
+function startPolling(id, email, intervaloMs, limiteMs){
   if(pollingInt) clearInterval(pollingInt);
   const inicio = Date.now();
-  const limite = 10 * 60 * 1000;
   const consultar = async ()=>{
-    if(Date.now() - inicio > limite){ pararPedido(); return; }
+    if(Date.now() - inicio > (limiteMs || 10 * 60e3)){ pararPedido(); return; }
     try{
       const r = await fetch('/status/' + encodeURIComponent(id), { cache: 'no-store' });
       const d = await r.json();
       if(id !== pedidoId) return; // resposta de um pedido antigo
+      if(d.instrucao && document.getElementById('transfPreparando').style.display !== 'none') pintarInstrucao(d.instrucao);
       if(d.status === 'approved') irParaAprovado(email);
       else if(d.status === 'expired' || d.status === 'rejected') mostrarFalha();
     }catch(_){}
   };
   pollingInt = setInterval(consultar, intervaloMs || 3000);
-  document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && pollingInt) consultar(); });
+  setTimeout(consultar, 1500);
 }
+// ao voltar da app do banco, confere logo
+document.addEventListener('visibilitychange', ()=>{
+  if(document.hidden || !pollingInt || !pedidoId) return;
+  fetch('/status/' + encodeURIComponent(pedidoId), { cache: 'no-store' }).then(r => r.json()).then(d => {
+    const salvo = ssGet('sh_pg') || {};
+    if(d.status === 'approved') irParaAprovado(salvo.email);
+  }).catch(()=>{});
+});
 
-// Regresso de uma confirmação fora da página (3D Secure, banco): ?retorno=pagamento&ref=…&cs=…
-function retornoPagamento(){
+// Volta de uma confirmação fora da página (3D Secure com redirecionamento): ?retorno=cartao&ref=…
+// ou recarregou a página no meio de uma transferência (comum no celular ao voltar da app do banco)
+function retomarPagamento(){
   const q = new URLSearchParams(location.search);
-  if(!/^(pagamento|cartao)$/.test(q.get('retorno') || '') || !q.get('ref')) return;
-  const ref = q.get('ref'), cs = q.get('cs');
   const salvo = ssGet('sh_pg') || {};
-  history.replaceState(null, '', location.pathname);
-  pedidoId = ref;
-  pollingInt = pollingInt || -1; // impede que o goTo abra um formulário novo
-  goTo('checkout');
-  mostrarAguardando(salvo.ref === ref ? salvo.total : calcTotalCheckout());
-  if(salvo.ref === ref && salvo.email) dispararCompra({ id: ref, total: salvo.total }, salvo.email);
-  vincular(ref, cs);
-  pollingInt = null;
-  startPolling(ref, salvo.ref === ref ? salvo.email : '', 3000);
+  if(/^(cartao|pagamento)$/.test(q.get('retorno') || '') && q.get('ref')){
+    const ref = q.get('ref');
+    history.replaceState(null, '', location.pathname);
+    pedidoId = ref;
+    pollingInt = pollingInt || -1; // impede que o goTo mostre o formulário
+    goTo('checkout');
+    mostrarAguardando(salvo.ref === ref ? salvo.total : calcTotalCheckout());
+    pollingInt = null;
+    startPolling(ref, salvo.ref === ref ? salvo.email : '', 2500, 10 * 60e3);
+    return;
+  }
+  if(salvo.metodo === 'transferencia' && salvo.ref && Date.now() - (salvo.em || 0) < 24 * 3600e3){
+    pedidoId = salvo.ref;
+    pollingInt = pollingInt || -1;
+    goTo('checkout');
+    pollingInt = null;
+    mostrarTransferencia(salvo.total, salvo.instrucao);
+    startPolling(salvo.ref, salvo.email, 4000, 60 * 60e3);
+  }
 }
 
 // ── TRANSIÇÃO RÁPIDA PARA O CHECKOUT ──────────────────────────────────────────
@@ -2402,13 +2522,14 @@ window.goTo = function(s){
     if(!pollingInt){
       document.getElementById('paymentMethodCard').style.display = 'block';
       document.getElementById('esperaDisplay').style.display = 'none';
+      document.getElementById('transfDisplay').style.display = 'none';
     }
-    if(elementsDisponivel()) carregarSdkZenith().catch(()=>{}); // adianta o script do formulário
-    syncCheckoutReceipt(); // também abre o formulário da Zenith quando os dados estão completos
+    if(metodoLigado('cartao')) carregarStripeJs().catch(()=>{}); // adianta o script do cartão
+    syncCheckoutReceipt(); // também mostra os métodos de pagamento
     if(!window._icFired){
       window._icFired = true;
-      window.fbq && fbq('track','InitiateCheckout',{value:calcTotalCheckout(),currency:'EUR',num_items:1},{eventID:'ic_'+SESSION_EID});
-      if(window.ttq && srvCfg.tiktokPixelId) ttq.track('InitiateCheckout',{ value:calcTotalCheckout(), currency:'EUR', content_type:'product', contents:[{ content_id:'tu-historia', content_name:'Tu Historia', quantity:1 }] },{ event_id:'ic_'+SESSION_EID });
+      window.fbq && fbq('track','InitiateCheckout',{value:calcTotalCheckout(),currency:'ARS',num_items:1},{eventID:'ic_'+SESSION_EID});
+      if(window.ttq && srvCfg.tiktokPixelId) ttq.track('InitiateCheckout',{ value:calcTotalCheckout(), currency:'ARS', content_type:'product', contents:[{ content_id:'tu-historia', content_name:'Tu Historia', quantity:1 }] },{ event_id:'ic_'+SESSION_EID });
     }
     return;
   }
@@ -2425,12 +2546,12 @@ window.goTo = function(s){
 
 // ── INIT SERVIDOR: preços, order bumps, métodos ───────────────────────
 function aplicarPrecos(){
-  const set = (id, v) => { const el = document.getElementById(id); if(el) el.textContent = fmtEUR(v); };
+  const set = (id, v) => { const el = document.getElementById(id); if(el) el.textContent = fmtMoeda(v); };
   set('prColorir', PRICES.colorir);   set('prColorirOld', PRICES.colorirOriginal);
   set('prExpressa', PRICES.expressa); set('prExpressaOld', PRICES.expressaOriginal);
   set('popupDesconto', PRICES.discount);
   set('obPreco', OB_PRECO); set('obCartinhaPreco', OB_CARTINHA_PRECO);
-  const anc = document.getElementById('priceAnchorOld'); if(anc) anc.textContent = 'Antes ' + fmtEUR(PRICES.base) + ', ahora solo';
+  const anc = document.getElementById('priceAnchorOld'); if(anc) anc.textContent = 'Antes ' + fmtMoeda(PRICES.base) + ', ahora solo';
   updateReceipts();
 }
 (async function initSrv(){
@@ -2445,11 +2566,10 @@ function aplicarPrecos(){
       if(ob3.preco) OB_CARTINHA_PRECO = ob3.preco;
     }
     aplicarPrecos();
-    // pixels primeiro: na volta do banco a compra é enviada logo a seguir
     if(srvCfg.pixelId && window.fbq){ fbq('init', srvCfg.pixelId); fbq('track', 'PageView'); }
     if(srvCfg.tiktokPixelId && window.ttq){ ttq.load(srvCfg.tiktokPixelId); ttq.page(); }
-    retornoPagamento();
-    if(step === 'checkout') agendarSessao();
+    retomarPagamento();
+    if(step === 'checkout') atualizarPg();
   }catch(_){}
 })();
 </script>
