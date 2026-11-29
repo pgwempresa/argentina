@@ -54,15 +54,15 @@ test('/config: COP, métodos Nequi, Bre-B e cartão; preços em pesos colombiano
   const c = await (await realFetch(B + '/config')).json();
   assert.equal(c.pais, 'CO'); assert.equal(c.moeda, 'COP');
   assert.deepEqual(c.metodos, ['nequi', 'breb', 'cartao']);
-  assert.equal(c.precos.base, 89900);
+  assert.equal(c.precos.base, 23900);
 });
 
 test('Nequi: notificação no app do celular (NEQUI_PUSH), valor inteiro em COP, sem dados do pagador', async () => {
   const d = await (await iniciar()).json();
-  assert.equal(d.total, 44900); // 89.900 − 45.000
+  assert.equal(d.total, 11900); // 23.900 − 12.000 ≈ R$ 20
   assert.deepEqual(d.instrucao, { push: true, celular: '•••• 4567', expiraMin: 45, metodo: 'NEQUI_PUSH' });
   const b = xp.pedidos.at(-1);
-  assert.equal(b.currency, 'COP'); assert.equal(b.method, 'NEQUI_PUSH'); assert.equal(b.amount, 44900); assert.equal(b.phone, '3001234567');
+  assert.equal(b.currency, 'COP'); assert.equal(b.method, 'NEQUI_PUSH'); assert.equal(b.amount, 11900); assert.equal(b.phone, '3001234567');
   assert.equal(b.name, undefined); assert.equal(b.document, undefined);
   assert.ok(d.reference.startsWith('sh-co-'));
   assert.equal(b.webhook_url, 'https://co.example/webhooks/xpag');
@@ -101,7 +101,7 @@ test('métodos de outro país são recusados (transferência AR na Colômbia)', 
 
 test('webhook confirmado (assinado) marca pago', async () => {
   const d = await (await iniciar({ metodo: 'breb' })).json();
-  const raw = JSON.stringify({ type: 'cashin', status: 'confirmed', amount: 44900, currency: 'COP', external_id: d.reference, e2e: 'E-co-1', method: 'BREB' });
+  const raw = JSON.stringify({ type: 'cashin', status: 'confirmed', amount: 11900, currency: 'COP', external_id: d.reference, e2e: 'E-co-1', method: 'BREB' });
   const r = await realFetch(B + '/webhooks/xpag', { method: 'POST', headers: { 'content-type': 'application/json', 'X-Webhook-Signature': crypto.createHmac('sha256', XSECRET).update(raw).digest('hex') }, body: raw });
   assert.equal(r.status, 200);
   assert.equal(db().pedidos[d.reference].status, 'pago');
@@ -110,5 +110,5 @@ test('webhook confirmado (assinado) marca pago', async () => {
 test('cartão: PaymentIntent em COP (centavos)', async () => {
   await iniciar({ metodo: 'cartao' });
   const b = sp.pedidos.at(-1);
-  assert.equal(b.currency, 'cop'); assert.equal(b.amount, '4490000'); assert.equal(b['metadata[site]'], 'tu-historia-co');
+  assert.equal(b.currency, 'cop'); assert.equal(b.amount, '1190000'); assert.equal(b['metadata[site]'], 'tu-historia-co');
 });

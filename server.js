@@ -1,4 +1,4 @@
-// Tu Historia — servidor do funil (Express). Um código, dois países: PAIS=AR (padrão) ou PAIS=CO.
+// Tu Historia — servidor do funil (Express). Um código, dois países: PAIS=CO (padrão) ou PAIS=AR.
 //   AR: transferência ARS por CVU (XPag) + cartão (Stripe)
 //   CO: Nequi e Bre-B em COP (XPag) + cartão (Stripe)
 // Roda local (npm start) e na Vercel (export default app).
@@ -35,12 +35,13 @@ const PAISES = {
   },
   CO: {
     moeda: 'COP', prefixo: 'sh-co-', metodos: ['nequi', 'breb', 'cartao'],
-    // a XPag exige no mínimo 10.000 COP por cobrança: o total mínimo aqui é 44.900
-    GR: { base: 8990000, discount: 4500000, colorir: 990000, colorirOriginal: 1990000, expressa: 690000, expressaOriginal: 1390000,
-          extras: 1690000, extrasOriginal: 3290000, cartinha: 990000 },
+    // ticket ≈ R$ 20 (cotação ~590 COP/BRL em nov/2026): 23.900 − 12.000 = 11.900 COP.
+    // A XPag exige no mínimo 10.000 COP por cobrança — não baixar o ticket disso.
+    GR: { base: 2390000, discount: 1200000, colorir: 290000, colorirOriginal: 590000, expressa: 190000, expressaOriginal: 390000,
+          extras: 490000, extrasOriginal: 990000, cartinha: 290000 },
   },
 };
-const PAIS          = PAISES[String(env.PAIS || '').toUpperCase()] ? String(env.PAIS).toUpperCase() : 'AR';
+const PAIS          = PAISES[String(env.PAIS || '').toUpperCase()] ? String(env.PAIS).toUpperCase() : 'CO';
 const CFG           = PAISES[PAIS];
 const MOEDA         = CFG.moeda;
 // método da página → method da XPag (cartão vai para a Stripe)
