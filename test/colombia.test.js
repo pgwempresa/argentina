@@ -124,25 +124,40 @@ test('cartão: PaymentIntent em COP (centavos)', async () => {
 
 const espera = ms => new Promise(r => setTimeout(r, ms));
 
-test('venda gerada = paga: Bre-B gerado vai para a UTMify como paid (COP), uma vez só', async () => {
+test('UTMify com status real: Bre-B gerado = pendente; confirmado = aprovado (uma vez cada)', async () => {
   const n = ut.length;
   const d = await (await iniciar({ metodo: 'breb', obCartinha: true, utms: { utm_source: 'FB', utm_campaign: 'camp|1', src: 'x' } })).json();
   await espera(150);
   const v = ut.slice(n).find(x => x.orderId === d.reference);
   assert.ok(v, 'venda enviada à UTMify');
-  assert.equal(v.status, 'paid'); assert.equal(v.paymentMethod, 'pix'); assert.equal(v.platform, 'TuHistoria');
+  assert.equal(v.status, 'waiting_payment'); assert.equal(v.approvedDate, null);
+  assert.equal(v.paymentMethod, 'pix'); assert.equal(v.platform, 'TuHistoria');
   assert.equal(v.commission.currency, 'COP'); assert.equal(v.commission.totalPriceInCents, 1480000); // 11.900 + 2.900
   assert.deepEqual(v.products.map(x => [x.id, x.priceInCents]), [['libro-personalizado', 1190000], ['carta-nino-dios', 290000]]);
   assert.equal(v.trackingParameters.utm_campaign, 'camp|1'); assert.equal(v.trackingParameters.src, 'x');
-  assert.match(v.createdAt, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/); assert.ok(v.approvedDate);
+  assert.match(v.createdAt, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
   assert.equal(v.customer.country, 'CO');
+  // Facebook já contou na geração
+  assert.equal(db().pedidos[d.reference].metaEnviado, true);
   assert.ok(db().logs.some(l => l.tipo === 'venda_gerada' && l.pedido === d.reference));
-  // pagamento confirmado depois não reenvia
+  // pagamento confirmado → aprovado na UTMify (mesmo createdAt), e só uma vez
   const raw = JSON.stringify({ type: 'cashin', status: 'confirmed', amount: 14800, currency: 'COP', external_id: d.reference, e2e: 'E-co-utm', method: 'BREB' });
-  await realFetch(B + '/webhooks/xpag', { method: 'POST', headers: { 'content-type': 'application/json', 'X-Webhook-Signature': crypto.createHmac('sha256', XSECRET).update(raw).digest('hex') }, body: raw });
-  await espera(100);
-  assert.equal(ut.filter(x => x.orderId === d.reference).length, 1);
+  const wh = () => realFetch(B + '/webhooks/xpag', { method: 'POST', headers: { 'content-type': 'application/json', 'X-Webhook-Signature': crypto.createHmac('sha256', XSECRET).update(raw).digest('hex') }, body: raw });
+  await wh(); await wh();
+  await espera(150);
+  const envios = ut.filter(x => x.orderId === d.reference);
+  assert.deepEqual(envios.map(x => x.status), ['waiting_payment', 'paid']);
+  assert.equal(envios[1].createdAt, envios[0].createdAt); assert.ok(envios[1].approvedDate);
   assert.equal(db().pedidos[d.reference].status, 'pago');
+});
+
+test('UTMify: Bre-B que vence sem pagar passa de pendente para recusado', async () => {
+  const d = await (await iniciar({ metodo: 'breb' })).json();
+  await espera(120);
+  const raw = JSON.stringify({ type: 'cashin', status: 'expired', amount: 11900, currency: 'COP', external_id: d.reference, e2e: 'E-co-exp', method: 'BREB' });
+  await realFetch(B + '/webhooks/xpag', { method: 'POST', headers: { 'content-type': 'application/json', 'X-Webhook-Signature': crypto.createHmac('sha256', XSECRET).update(raw).digest('hex') }, body: raw });
+  await espera(120);
+  assert.deepEqual(ut.filter(x => x.orderId === d.reference).map(x => x.status), ['waiting_payment', 'refused']);
 });
 
 test('cartão: só conta como venda quando a Stripe aprova (não ao abrir o pagamento)', async () => {

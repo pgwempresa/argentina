@@ -276,11 +276,12 @@ async function registrarStatus(pedido, status, origem, req) {
       const p = await store.marcarPago(pedido.id);
       if (p) {
         log('[pago]', p.id);
-        await Promise.all([registrarLog('sucesso', 'pagamento_confirmado', { ...resumoPedido(p), metodo: p.metodo, origem }), vendaGerada(p, req, origem)]);
+        await Promise.all([registrarLog('sucesso', 'pagamento_confirmado', { ...resumoPedido(p), metodo: p.metodo, origem }), vendaGerada(p, req, origem, 'paid')]);
       }
     } else if (status === 'expired' || status === 'rejected') {
       const p = await store.encerrar(pedido.id, status);
-      if (p) await registrarLog('aviso', status === 'expired' ? 'pagamento_expirado' : 'pagamento_recusado', { ...resumoPedido(p), metodo: p.metodo, origem, codigo: p.motivoFalha?.codigo, mensagem: p.motivoFalha?.mensagem });
+      if (p) await Promise.all([registrarLog('aviso', status === 'expired' ? 'pagamento_expirado' : 'pagamento_recusado', { ...resumoPedido(p), metodo: p.metodo, origem, codigo: p.motivoFalha?.codigo, mensagem: p.motivoFalha?.mensagem }),
+        utmify(p, 'refused')]); // pendente que venceu/foi recusado não fica pendente para sempre na UTMify
     } else if (status === 'refunded') {
       if (avisoUmaVez('estorno:' + pedido.id)) await Promise.all([registrarLog('aviso', 'pagamento_estornado', { ...resumoPedido(pedido), metodo: pedido.metodo, origem }), utmify(pedido, 'refunded')]);
     }
@@ -391,36 +392,42 @@ function produtosDoPedido(p) {
   if (soma !== p.amount) return [{ id: 'pedido-tu-historia', name: PRODUTO.nome, priceInCents: p.amount }];
   return itens;
 }
-// Envia (ou atualiza) a venda na UTMify, uma vez por status. Nunca trava o checkout.
+// Envia (ou atualiza) a venda na UTMify com o status REAL, uma vez por status. Nunca trava o checkout.
+//   gerada → waiting_payment · confirmada → paid · venceu/recusada → refused · estorno → refunded
+// Transições permitidas (nunca volta de aprovada para pendente; recusada só se estava pendente):
+const UTMIFY_DE = {
+  waiting_payment: [undefined],
+  paid: [undefined, 'waiting_payment', 'refused'],      // pagamento que chega depois de vencer também vale
+  refused: ['waiting_payment'],
+  refunded: ['paid'], chargedback: ['paid', 'refunded'],
+};
 async function utmify(pedido, status) {
   if (!UTMIFY_TOKEN) return;
   const p = (await store.get(pedido.id).catch(() => null)) || pedido;
-  if (p.utmifyStatus === status) return;
-  if (status === 'paid' && (p.utmifyStatus === 'refunded' || p.utmifyStatus === 'chargedback')) return;
-  const aprovadoEm = p.utmifyAprovadoEm || new Date().toISOString();
+  if (p.utmifyStatus === status || !UTMIFY_DE[status]?.includes(p.utmifyStatus)) return;
+  const aprovadoEm = status === 'paid' ? new Date().toISOString() : p.utmifyAprovadoEm;
   const r = await enviarUtmify(UTMIFY_TOKEN, vendaUtmify(p, { status, moeda: MOEDA, pais: PAIS, produtos: produtosDoPedido(p), aprovadoEm }));
   if (r.ok) {
     p.utmifyStatus = status; if (status === 'paid') p.utmifyAprovadoEm = aprovadoEm;
     await store.atualizar(p).catch(() => {});
     pedido.utmifyStatus = status;
   } else if (avisoUmaVez('utmify:' + (r.http || r.motivo))) {
-    await registrarLog('aviso', 'utmify', { pedido: p.id, http: r.http, codigo: r.motivo, mensagem: corta(r.corpo, 300) });
+    await registrarLog('aviso', 'utmify', { pedido: p.id, status, http: r.http, codigo: r.motivo, mensagem: corta(r.corpo, 300) });
   }
 }
 
-// Regra do dono: VENDA GERADA = VENDA PAGA para o tráfego.
+// Regra do dono: VENDA GERADA = COMPRA NO FACEBOOK (Purchase no Pixel + API de Conversões, mesmo eventID, uma vez).
 // XPag: assim que a cobrança (Nequi / Bre-B / CVU) é gerada. Cartão: quando a Stripe aprova.
-// Purchase na Meta (Pixel + API de Conversões, mesmo eventID) e "paid" na UTMify — uma vez por pedido;
-// a confirmação do pagamento depois não conta de novo.
-async function vendaGerada(pedido, req, origem) {
+// A UTMify recebe o status real: gerada = pendente (waiting_payment), confirmada = aprovada (paid).
+async function vendaGerada(pedido, req, origem, statusUtmify) {
   const ja = (await store.get(pedido.id).catch(() => null)) || pedido;
-  const nova = !ja.metaEnviado || ja.utmifyStatus !== 'paid';
   await comTimeout(enviarCompra(pedido, req), 6000);
-  await comTimeout(utmify(pedido, 'paid'), 9000);
-  if (nova && !ja.vendaGeradaLog) {
+  await comTimeout(utmify(pedido, statusUtmify), 9000);
+  if (!ja.vendaGeradaLog) {
     const p = (await store.get(pedido.id).catch(() => null)) || pedido;
     p.vendaGeradaLog = true; await store.atualizar(p).catch(() => {});
-    await registrarLog('sucesso', 'venda_gerada', { ...resumoPedido(p), metodo: p.metodo, origem, mensagem: `Purchase na Meta${META_TOKEN ? ' (Pixel + API)' : ' (só Pixel)'}${UTMIFY_TOKEN ? (p.utmifyStatus === 'paid' ? ' · UTMify: paid' : ' · UTMify: falhou (ver Logs)') : ''}` });
+    const ut = { waiting_payment: 'pendente', paid: 'aprovada' }[p.utmifyStatus];
+    await registrarLog('sucesso', 'venda_gerada', { ...resumoPedido(p), metodo: p.metodo, origem, mensagem: `Purchase na Meta${META_TOKEN ? ' (Pixel + API)' : ' (só Pixel)'}${UTMIFY_TOKEN ? (ut ? ' · UTMify: ' + ut : ' · UTMify: falhou (ver Logs)') : ''}` });
   }
 }
 
@@ -666,9 +673,9 @@ app.post('/pagamento/iniciar', async (req, res) => {
       mensagem: `Servidor ${Date.now() - t0} ms (${ehXPag(metodo) ? 'XPag ' + (resposta.instrucao?.metodo || METODO_XPAG[metodo]) : 'Stripe'} ${ms} ms)${resposta.aguardando ? ' · instrução ainda a caminho' : ''}${metodo === 'nequi' && resposta.instrucao && !resposta.instrucao.push ? ' · número sem Nequi: caiu para QR' : ''}` }),
   ]), 5000);
   res.json(resposta);
-  // XPag: cobrança gerada = venda (Facebook + UTMify). Vai depois da resposta para o cliente não esperar.
+  // XPag: cobrança gerada = compra no Facebook + pendente na UTMify. Vai depois da resposta para o cliente não esperar.
   // Cartão só conta quando a Stripe aprova (registrarStatus → approved).
-  if (ehXPag(metodo)) vendaGerada(pedido, req, 'gerado').catch(e => log('[venda gerada] erro', e.message));
+  if (ehXPag(metodo)) vendaGerada(pedido, req, 'gerado', 'waiting_payment').catch(e => log('[venda gerada] erro', e.message));
 });
 
 // Falhas detetadas na própria página. Lista fechada de campos.
