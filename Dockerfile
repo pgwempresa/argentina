@@ -4,7 +4,7 @@ WORKDIR /app
 ENV NODE_ENV=production PORT=3000 DATA_FILE=/app/data/pedidos.json
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
-COPY server.js xpag.js stripe.js ./
+COPY *.js ./
 COPY public ./public
 # pedidos ficam num volume (sobrevivem a atualizações do container)
 RUN mkdir -p /app/data && chown node:node /app/data
