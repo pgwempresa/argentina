@@ -47,8 +47,8 @@ const MOEDA         = CFG.moeda;
 // método da página → method da XPag (cartão vai para a Stripe)
 const METODO_XPAG   = { transferencia: 'BANK_TRANSFER', nequi: 'NEQUI_PUSH', breb: 'BREB' };
 const ehXPag        = m => !!METODO_XPAG[m];
-const PIXEL_ID      = '1594585312427182';        // Meta
-const TIKTOK_PIXEL  = 'DC26VD3C77U8S1HK5NHG';    // TikTok
+const PIXEL_ID      = env.META_PIXEL_ID || '1684787799768459';  // Meta (tulibrito.tech)
+const TIKTOK_PIXEL  = env.TIKTOK_PIXEL_ID || '';                 // TikTok: vazio = desligado
 const META_TOKEN    = env.META_TOKEN || '';      // token da API de Conversões (opcional)
 const ADMIN_SENHA   = env.ADMIN_SENHA || '';     // senha do /admin
 // Upstash ligado pela Vercel: KV_REST_API_URL/TOKEN, com ou sem prefixo (ex.: STORAGE_KV_REST_API_URL)
