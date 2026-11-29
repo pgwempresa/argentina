@@ -1,0 +1,17 @@
+# Tu Historia na VPS (mesma máquina do Nexo Juros e do Nexo Leads).
+# O Caddy do Nexo Juros (/root/nexo) é o dono das portas 80/443 e chega aqui pela rede nexo_default
+# com o nome tulibrito-app. Este compose NÃO abre portas nem tem Caddy próprio.
+name: tulibrito
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - dados:/app/data
+    networks:
+      edge: { aliases: [tulibrito-app] }
+volumes:
+  dados:
+networks:
+  edge: { name: nexo_default, external: true }
