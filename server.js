@@ -48,7 +48,6 @@ const MOEDA         = CFG.moeda;
 const METODO_XPAG   = { transferencia: 'BANK_TRANSFER', nequi: 'NEQUI_PUSH', breb: 'BREB' };
 const ehXPag        = m => !!METODO_XPAG[m];
 const PIXEL_ID      = env.META_PIXEL_ID || '1684787799768459';  // Meta (tulibrito.tech)
-const TIKTOK_PIXEL  = env.TIKTOK_PIXEL_ID || '';                 // TikTok: vazio = desligado
 const META_TOKEN    = env.META_TOKEN || '';      // token da API de Conversões (opcional)
 const ADMIN_SENHA   = env.ADMIN_SENHA || '';     // senha do /admin
 // Upstash ligado pela Vercel: KV_REST_API_URL/TOKEN, com ou sem prefixo (ex.: STORAGE_KV_REST_API_URL)
@@ -494,7 +493,7 @@ app.get('/config', (req, res) => {
   res.json({
     produto: PRODUTO, moeda: MOEDA, pais: PAIS,
     precos: PRECOS, orderBump: ORDER_BUMP, orderBumpCartinha: ORDER_BUMP_CARTINHA,
-    pixelId: PIXEL_ID, tiktokPixelId: TIKTOK_PIXEL,
+    pixelId: PIXEL_ID,
     metodos: CFG.metodos.filter(m => m === 'cartao' ? TEM_STRIPE : TEM_XPAG),
     stripe: TEM_STRIPE ? { pk: STRIPE_PK } : null,
   });
