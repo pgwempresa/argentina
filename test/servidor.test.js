@@ -66,7 +66,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sh-teste-'));
 Object.keys(process.env).filter(k => /KV_REST_API|UPSTASH/.test(k)).forEach(k => delete process.env[k]);
 Object.assign(process.env, {
   SEM_LISTEN: '1', DATA_FILE: path.join(dir, 'pedidos.json'), XPAG_ENV: 'production', XPAG_CLIENT_ID: 'xpag_id_teste', XPAG_CLIENT_SECRET: XSECRET,
-  STRIPE_SECRET_KEY: 'sk_test_teste', STRIPE_PUBLISHABLE_KEY: 'pk_test_teste', STRIPE_WEBHOOK_SECRET: SWH, ADMIN_SENHA: 'segredo', META_TOKEN: '', SITE_URL: 'https://tuhistoria.example',
+  STRIPE_SECRET_KEY: 'sk_test_teste', STRIPE_PUBLISHABLE_KEY: 'pk_test_teste', STRIPE_WEBHOOK_SECRET: SWH, ADMIN_SENHA: 'segredo', META_TOKEN: '', SITE_URL: 'https://tuhistoria.example', PAIS: 'AR',
 });
 const { default: app } = await import('../server.js');
 const srv = app.listen(0); await new Promise(r => srv.once('listening', r));
@@ -91,7 +91,7 @@ const whStripe = (tipo, obj, { secret = SWH, ts = Math.floor(Date.now() / 1000) 
 test('/config mostra os dois métodos, preços em ARS e só a chave pública da Stripe', async () => {
   const c = await (await realFetch(B + '/config')).json();
   assert.equal(c.moeda, 'ARS'); assert.equal(c.pais, 'AR');
-  assert.deepEqual(c.metodos, { transferencia: true, cartao: true });
+  assert.deepEqual(c.metodos, ['transferencia', 'cartao']);
   assert.equal(c.stripe.pk, 'pk_test_teste');
   assert.ok(!JSON.stringify(c).includes('sk_test') && !JSON.stringify(c).includes(XSECRET));
   assert.equal(c.precos.base, 29900);

@@ -1,7 +1,9 @@
-// Tu Historia (AR) — servidor do funil (Express)
+// Tu Historia — servidor do funil (Express). Um código, dois países: PAIS=AR (padrão) ou PAIS=CO.
+//   AR: transferência ARS por CVU (XPag) + cartão (Stripe)
+//   CO: Nequi e Bre-B em COP (XPag) + cartão (Stripe)
 // Roda local (npm start) e na Vercel (export default app).
 //   GET  /config               preços (ARS), pixels e métodos ligados
-//   POST /pagamento/iniciar    transferência (XPag: CVU) ou cartão (Stripe: PaymentIntent)
+//   POST /pagamento/iniciar    XPag (CVU / Nequi / Bre-B) ou cartão (Stripe: PaymentIntent)
 //   GET  /status/:id           estado do pedido (approved | pending | expired | rejected) + dados da transferência
 //   POST /webhooks/xpag        avisos da XPag (assinatura HMAC; sem assinatura válida → confirmado por consulta)
 //   POST /webhooks/stripe      avisos da Stripe (Stripe-Signature; sem secret → confirmado por consulta)
@@ -15,7 +17,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { criarXPag, XPagError, XPAG_SANDBOX, validarAssinaturaXPag, mapearEstadoXPag, instrucaoTransferencia, cuitValido } from './xpag.js';
+import { criarXPag, XPAG_SANDBOX, validarAssinaturaXPag, mapearEstadoXPag, instrucaoPagamento, cuitValido, celularCO } from './xpag.js';
 import { criarStripe, validarWebhookStripe, mapearEstadoStripe } from './stripe.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -23,8 +25,27 @@ const env = process.env;
 
 // ─────────────────────────── Configuração ───────────────────────────
 const PORT          = Number(env.PORT || 3000);
-const PAIS          = 'AR';
-const MOEDA         = 'ARS';
+// ── Países ── preços em centavos (1 peso = 100) — inteiros, sem erro de arredondamento.
+// A Stripe recebe em centavos; a XPag em pesos (centavos / 100).
+const PAISES = {
+  AR: {
+    moeda: 'ARS', prefixo: 'sh-ar-', metodos: ['transferencia', 'cartao'],
+    GR: { base: 2990000, discount: 1500000, colorir: 390000, colorirOriginal: 790000, expressa: 290000, expressaOriginal: 590000,
+          extras: 690000, extrasOriginal: 1390000, cartinha: 390000 },
+  },
+  CO: {
+    moeda: 'COP', prefixo: 'sh-co-', metodos: ['nequi', 'breb', 'cartao'],
+    // a XPag exige no mínimo 10.000 COP por cobrança: o total mínimo aqui é 44.900
+    GR: { base: 8990000, discount: 4500000, colorir: 990000, colorirOriginal: 1990000, expressa: 690000, expressaOriginal: 1390000,
+          extras: 1690000, extrasOriginal: 3290000, cartinha: 990000 },
+  },
+};
+const PAIS          = PAISES[String(env.PAIS || '').toUpperCase()] ? String(env.PAIS).toUpperCase() : 'AR';
+const CFG           = PAISES[PAIS];
+const MOEDA         = CFG.moeda;
+// método da página → method da XPag (cartão vai para a Stripe)
+const METODO_XPAG   = { transferencia: 'BANK_TRANSFER', nequi: 'NEQUI_PUSH', breb: 'BREB' };
+const ehXPag        = m => !!METODO_XPAG[m];
 const PIXEL_ID      = '1594585312427182';        // Meta
 const TIKTOK_PIXEL  = 'DC26VD3C77U8S1HK5NHG';    // TikTok
 const META_TOKEN    = env.META_TOKEN || '';      // token da API de Conversões (opcional)
@@ -55,12 +76,7 @@ const PRODUTO = {
   nome: 'Tu Historia',
   imagem: '/img/og-pl.jpg',
 };
-// Preços em centavos de peso (ARS 1 = 100) — inteiros, sem erro de arredondamento.
-// A Stripe recebe em centavos; a XPag em pesos (centavos / 100).
-const GR = {
-  base: 2990000, discount: 1500000, colorir: 390000, colorirOriginal: 790000, expressa: 290000, expressaOriginal: 590000,
-  extras: 690000, extrasOriginal: 1390000, cartinha: 390000,
-};
+const GR = CFG.GR;
 const emPesos = c => c / 100;
 const PRECOS = {
   base: emPesos(GR.base), discount: emPesos(GR.discount), colorir: emPesos(GR.colorir), colorirOriginal: emPesos(GR.colorirOriginal),
@@ -103,7 +119,7 @@ function clientIp(req) {
 
 // ─────────────────────────── Armazenamento ───────────────────────────
 // Na Vercel: Upstash Redis. Local sem Redis: arquivo data/pedidos.json.
-//   pedido:<id>   JSON do pedido (id = reference 'sh-ar-…' = external_id na XPag = metadata.reference na Stripe)
+//   pedido:<id>   JSON do pedido (id = reference 'sh-ar-…' / 'sh-co-…' = external_id na XPag = metadata.reference na Stripe)
 //   intent:<id>   tentativa de pagamento: dados e resposta (24 h)
 //   pi:<id>       PaymentIntent da Stripe → reference do pedido (30 dias)
 //   evt:<id>      eventos de webhook já processados (30 dias)
@@ -233,7 +249,7 @@ async function registrarFalha(req, tipo, dados = {}) {
 }
 
 // ─────────────────────────── Estado dos pagamentos ───────────────────────────
-// pedido.metodo: 'transferencia' (XPag, external_id = reference) | 'cartao' (Stripe, metadata.reference)
+// pedido.metodo: 'transferencia' | 'nequi' | 'breb' (XPag, external_id = reference) | 'cartao' (Stripe, metadata.reference)
 
 // O que a XPag ou a Stripe devolve tem de bater com o pedido guardado antes de liberar qualquer coisa
 function confereXPag(pedido, d) {
@@ -271,11 +287,11 @@ async function registrarStatus(pedido, status, origem, req) {
 
 // Consulta autenticada (servidor → XPag/Stripe). Devolve { status, instrucao? }.
 async function consultarPedido(pedido) {
-  if (pedido.metodo === 'transferencia') {
+  if (ehXPag(pedido.metodo)) {
     const r = await xpag.consultar(pedido.xpagRequest ? { request_number: pedido.xpagRequest } : { external_id: pedido.reference });
     // ARS é assíncrono: o CVU pode chegar só na consulta (awaiting_instruction: false)
     if (!pedido.instrucao) {
-      const instr = instrucaoTransferencia(r);
+      const instr = instrucaoPagamento(r);
       if (instr) { pedido.instrucao = instr; await store.atualizar(pedido).catch(() => {}); }
     }
     let status = mapearEstadoXPag(r.status);
@@ -325,7 +341,7 @@ async function metaPurchase(p, req) {
   const user_data = {
     em: [sha256(p.email.trim().toLowerCase())],
     fn: [sha256(fn)], ln: resto.length ? [sha256(resto.join(' '))] : undefined,
-    country: [sha256('ar')],
+    country: [sha256(PAIS.toLowerCase())],
     client_ip_address: ip || undefined,
     client_user_agent: ua || undefined,
     fbp: p.fbp || undefined, fbc: p.fbc || undefined,
@@ -381,7 +397,7 @@ async function webhookXPag(req, res) {
   try {
     const ref = String(ev.external_id || '');
     const pedido = ID_OK(ref) ? await store.get(ref) : null;
-    if (!pedido || pedido.metodo !== 'transferencia') {
+    if (!pedido || !ehXPag(pedido.metodo)) {
       if (avisoUmaVez('wh-desconhecido:' + clientIp(req))) await registrarLog('aviso', 'webhook_desconhecido', { provedor: 'xpag', evento: corta(ev.status, 40), pedido: corta(ref, 100), ip: clientIp(req) });
       return res.sendStatus(200);
     }
@@ -393,8 +409,8 @@ async function webhookXPag(req, res) {
       if (status !== 'pending') { cacheStatus(pedido.id, status, 10 * 60e3); await registrarStatus(pedido, status, 'webhook (consulta)'); }
       return res.sendStatus(200);
     }
-    // instrução da transferência (CVU) que chega ~2 s depois da cobrança
-    const instr = instrucaoTransferencia(ev);
+    // instrução de pagamento (CVU no AR) que chega ~2 s depois da cobrança
+    const instr = instrucaoPagamento(ev);
     if (instr && !pedido.instrucao) { pedido.instrucao = instr; await store.atualizar(pedido); }
     const div = confereXPag(pedido, ev);
     if (div) {
@@ -478,15 +494,25 @@ app.get('/config', (req, res) => {
     produto: PRODUTO, moeda: MOEDA, pais: PAIS,
     precos: PRECOS, orderBump: ORDER_BUMP, orderBumpCartinha: ORDER_BUMP_CARTINHA,
     pixelId: PIXEL_ID, tiktokPixelId: TIKTOK_PIXEL,
-    metodos: { transferencia: TEM_XPAG, cartao: TEM_STRIPE },
+    metodos: CFG.metodos.filter(m => m === 'cartao' ? TEM_STRIPE : TEM_XPAG),
     stripe: TEM_STRIPE ? { pk: STRIPE_PK } : null,
   });
 });
 
-const MSG = {
+// Mensagens que o cliente vê (AR: voseo · CO: tú)
+const MSG = PAIS === 'CO' ? {
+  email: 'Escribe un correo válido.',
+  nome: 'Escribe tu nombre y apellido (p. ej. María Rodríguez).',
+  cuit: 'Revisa el documento.',
+  celular: 'Escribe tu celular Nequi: 10 números, empieza por 3 (p. ej. 300 123 4567).',
+  rede: 'No pudimos conectar con el sistema de pago. Inténtalo de nuevo: no se te cobrará dos veces.',
+  geral: 'No se pudo crear el pago. Inténtalo de nuevo.',
+  indisponivel: 'Este medio de pago no está disponible en este momento. Prueba con otro o inténtalo en unos minutos.',
+} : {
   email: 'Ingresá un correo válido.',
   nome: 'Ingresá tu nombre y apellido (p. ej. María González).',
   cuit: 'Revisá el CUIT/CUIL: tiene que tener 11 números (o dejalo vacío).',
+  celular: 'Revisá el celular.',
   rede: 'No pudimos conectar con el sistema de pago. Intentá de nuevo: no se te va a cobrar dos veces.',
   geral: 'No se pudo crear el pago. Intentá de nuevo.',
   indisponivel: 'Este medio de pago no está disponible en este momento. Probá con el otro o intentá en unos minutos.',
@@ -498,14 +524,15 @@ const MSG = {
 app.post('/pagamento/iniciar', async (req, res) => {
   const t0 = Date.now();
   const b = req.body || {};
-  const metodo = b.metodo === 'cartao' ? 'cartao' : b.metodo === 'transferencia' ? 'transferencia' : null;
+  const metodo = CFG.metodos.includes(b.metodo) ? b.metodo : null;
   const quizData = typeof b.quizData === 'object' && b.quizData ? b.quizData : {};
   const flags = { obExtras: !!b.obExtras, obCartinha: !!b.obCartinha, addon_colorir: !!b.addon_colorir, addon_expressa: !!b.addon_expressa };
   const amount = calcularTotalGr({ quizData, ...flags });
   const total = emPesos(amount);
   const email = String(b.email || '').trim().toLowerCase();
   const nome = normalizarNome(b.nome);
-  const documento = String(b.documento || '').replace(/\D/g, '');
+  const documento = PAIS === 'AR' && metodo === 'transferencia' ? String(b.documento || '').replace(/\D/g, '') : '';
+  const celular = metodo === 'nequi' ? celularCO(b.celular) : null;
   const intentId = String(b.intentId || '');
   const ctx = { metodo, email: corta(email), cliente: corta(b.nome), crianca: corta(quizData.child_name_full), total };
 
@@ -513,20 +540,21 @@ app.post('/pagamento/iniciar', async (req, res) => {
   if (!isEmail(email)) { await registrarFalha(req, 'email_invalido', { ...ctx, mensagem: 'E-mail inválido (servidor)' }); return res.status(400).json({ code: 'EMAIL_INVALIDO', erro: MSG.email }); }
   if (!nome) { await registrarFalha(req, 'nome_invalido', { ...ctx, mensagem: 'Nome e apelido inválidos (servidor)' }); return res.status(400).json({ code: 'NOME_INVALIDO', erro: MSG.nome }); }
   if (metodo === 'transferencia' && documento && !cuitValido(documento)) return res.status(400).json({ code: 'CUIT_INVALIDO', erro: MSG.cuit });
-  if (metodo === 'transferencia' && !TEM_XPAG) { await registrarFalha(req, 'sem_chave', { ...ctx, mensagem: 'XPAG_CLIENT_ID / XPAG_CLIENT_SECRET não configuradas' }); return res.status(503).json({ erro: MSG.indisponivel }); }
+  if (metodo === 'nequi' && !celular) return res.status(400).json({ code: 'CELULAR_INVALIDO', erro: MSG.celular });
+  if (ehXPag(metodo) && !TEM_XPAG) { await registrarFalha(req, 'sem_chave', { ...ctx, mensagem: 'XPAG_CLIENT_ID / XPAG_CLIENT_SECRET não configuradas' }); return res.status(503).json({ erro: MSG.indisponivel }); }
   if (metodo === 'cartao' && !TEM_STRIPE) { await registrarFalha(req, 'sem_chave', { ...ctx, mensagem: 'STRIPE_SECRET_KEY / STRIPE_PUBLISHABLE_KEY não configuradas' }); return res.status(503).json({ erro: MSG.indisponivel }); }
 
   // Mesma tentativa com os mesmos dados → mesma resposta; dados diferentes → o browser abre outra tentativa
-  const assinatura = sha256(JSON.stringify([metodo, amount, email, nome, documento]));
+  const assinatura = sha256(JSON.stringify([metodo, amount, email, nome, documento, celular]));
   let intent = await store.intent(intentId).catch(() => null);
   if (intent && intent.hash !== assinatura) return res.status(409).json({ code: 'INTENCAO_ALTERADA', erro: MSG.geral });
   if (intent?.resposta) return res.json(intent.resposta);
-  const reference = intent?.reference || ('sh-ar-' + Date.now().toString(36) + '-' + crypto.randomBytes(3).toString('hex'));
+  const reference = intent?.reference || (CFG.prefixo + Date.now().toString(36) + '-' + crypto.randomBytes(3).toString('hex'));
   intent = { hash: assinatura, reference, criadoEm: new Date().toISOString() };
   await store.salvarIntent(intentId, intent).catch(e => log('[intent] erro ao guardar', e.message));
 
   const pedido = {
-    id: reference, reference, metodo, status: 'pendente', amount, currency: MOEDA, total, email, nome, documento: documento || undefined,
+    id: reference, reference, metodo, status: 'pendente', amount, currency: MOEDA, total, email, nome, documento: documento || undefined, celular: celular || undefined,
     ...flags, quizData, utms: b.utms || {}, fbp: b.fbp || null, fbc: b.fbc || null, criadoEm: new Date().toISOString(),
     ip: clientIp(req) || null, ua: corta(req.get('user-agent'), 300) || null, pagina: corta(req.get('referer'), 300) || null,
   };
@@ -535,24 +563,34 @@ app.post('/pagamento/iniciar', async (req, res) => {
 
   for (let tentativa = 1; ; tentativa++) {
     try {
-      if (metodo === 'transferencia') {
+      if (ehXPag(metodo)) {
         const r = await xpag.cashin({
-          currency: MOEDA, method: 'BANK_TRANSFER', amount: total, name: nome,
+          currency: MOEDA, method: METODO_XPAG[metodo], amount: total,
+          // AR: a transferência é conciliada pelo nome do titular (e o CUIT, se vier).
+          // CO: a XPag preenche os dados do pagador sozinha; o Nequi só precisa do celular.
+          ...(PAIS === 'AR' ? { name: nome } : {}),
           ...(documento ? { document: documento, document_type: 'CUIT' } : {}),
+          ...(celular ? { phone: celular } : {}),
           description: corta(descricao, 80), external_id: reference, webhook_url: baseUrl(req) + '/webhooks/xpag',
-          generateCheckout: false, // queremos o CVU para mostrar na própria página
+          generateCheckout: false, // queremos os dados (CVU, QR, llave) para mostrar na própria página
         });
         Object.assign(pedido, { xpagRequest: corta(r.request_number, 120), xpagTransaction: corta(r.transaction_id, 120), sandbox: !!r.sandbox || undefined });
-        let instrucao = instrucaoTransferencia(r);
-        // o sandbox da XPag não devolve CVU para ARS: dados de exemplo só para testar o fluxo
-        if (!instrucao && r.sandbox) instrucao = { cvu: '0000003100000000000001', alias: 'TU.HISTORIA.PRUEBA', titular: 'XPAG SANDBOX (prueba)', banco: 'Sandbox' };
+        let instrucao = instrucaoPagamento(r);
+        const usado = String(r.method || METODO_XPAG[metodo]).toUpperCase();
+        // NEQUI_PUSH: não há QR, o pedido vai para a app do celular. Se o número não for Nequi, a XPag cai para NEQUI_QR.
+        if (metodo === 'nequi' && usado === 'NEQUI_PUSH') instrucao = { push: true, celular: '•••• ' + celular.slice(-4), expiraMin: instrucao?.expiraMin || 45 };
+        // o sandbox da XPag devolve um modelo genérico (sem CVU nem llave): dados de exemplo só para testar o fluxo
+        if (r.sandbox && metodo === 'transferencia' && !instrucao?.cvu) instrucao = { cvu: '0000003100000000000001', alias: 'TU.HISTORIA.PRUEBA', titular: 'XPAG SANDBOX (prueba)', banco: 'Sandbox' };
+        if (r.sandbox && metodo === 'breb' && !instrucao?.chave) instrucao = { ...(instrucao || {}), chave: '@TUHISTORIA' + reference.slice(-6).toUpperCase(), expiraMin: 15 };
+        if (instrucao) instrucao.metodo = usado;
+        if (instrucao?.expiraMin) pedido.expiraEm = new Date(Date.now() + instrucao.expiraMin * 60e3).toISOString();
         pedido.instrucao = instrucao || undefined;
         resposta = { reference, metodo, total, instrucao: instrucao || null, aguardando: !instrucao };
       } else {
         const pi = await stripe.criarPaymentIntent({
           amount, currency: MOEDA.toLowerCase(), payment_method_types: ['card'],
           description: descricao, receipt_email: email, statement_descriptor_suffix: STRIPE_DESCRITOR,
-          metadata: { reference, site: 'tu-historia-ar' },
+          metadata: { reference, site: 'tu-historia-' + PAIS.toLowerCase() },
         }, 'pi-' + reference);
         pedido.stripePi = pi.id;
         resposta = { reference, metodo, total, clientSecret: pi.client_secret };
@@ -560,9 +598,10 @@ app.post('/pagamento/iniciar', async (req, res) => {
       break;
     } catch (e) {
       if (e.incerto && tentativa < 2) { await espera(800); continue; } // mesmo external_id / Idempotency-Key: não duplica
-      const prov = metodo === 'transferencia' ? 'xpag' : 'stripe';
+      const prov = ehXPag(metodo) ? 'xpag' : 'stripe';
       await registrarFalha(req, e.incerto ? prov + '_sem_resposta' : 'cobranca_falhou', { ...ctx, provedor: prov, reference, http: e.http, codigo: corta(e.code, 60), mensagem: corta(e.message, 300) });
       if (e.code === 'invalid_document') return res.status(400).json({ code: 'CUIT_INVALIDO', erro: MSG.cuit });
+      if (e.code === 'phone_required') return res.status(400).json({ code: 'CELULAR_INVALIDO', erro: MSG.celular });
       if (e.code === 'name_mismatch') return res.status(400).json({ code: 'NOME_INVALIDO', erro: MSG.nome });
       if (e.code === 'email_invalid' || e.code === 'invalid_email') return res.status(400).json({ code: 'EMAIL_INVALIDO', erro: MSG.email });
       if (e.incerto) return res.status(502).json({ code: 'INCERTO', erro: MSG.rede });
@@ -576,8 +615,8 @@ app.post('/pagamento/iniciar', async (req, res) => {
     store.salvar(pedido).catch(e => log('[pedidos] ERRO ao guardar:', e.message, pedido.id)),
     pedido.stripePi ? store.ligarPi(pedido.stripePi, reference).catch(() => {}) : null,
     store.salvarIntent(intentId, { ...intent, resposta }).catch(e => log('[intent] erro', e.message)),
-    registrarLog('info', metodo === 'transferencia' ? 'transferencia_gerada' : 'cartao_aberto', { ...resumoPedido(pedido), metodo, extras, origem_utm: b.utms?.utm_source, ip: clientIp(req),
-      mensagem: `Servidor ${Date.now() - t0} ms (${metodo === 'transferencia' ? 'XPag' : 'Stripe'} ${ms} ms)${resposta.aguardando ? ' · CVU ainda a caminho' : ''}` }),
+    registrarLog('info', ehXPag(metodo) ? 'pagamento_gerado' : 'cartao_aberto', { ...resumoPedido(pedido), metodo, extras, origem_utm: b.utms?.utm_source, ip: clientIp(req),
+      mensagem: `Servidor ${Date.now() - t0} ms (${ehXPag(metodo) ? 'XPag ' + (resposta.instrucao?.metodo || METODO_XPAG[metodo]) : 'Stripe'} ${ms} ms)${resposta.aguardando ? ' · instrução ainda a caminho' : ''}${metodo === 'nequi' && resposta.instrucao && !resposta.instrucao.push ? ' · número sem Nequi: caiu para QR' : ''}` }),
   ]), 5000);
   res.json(resposta);
 });
@@ -684,10 +723,10 @@ async function conferirPendentes() {
     try {
       const pedido = await store.get(id);
       // pedidos de outro site (dados antigos no mesmo banco) não são consultados
-      if (!pedido || pedido.currency !== MOEDA || !['transferencia', 'cartao'].includes(pedido.metodo)) return store.encerrar(id, 'expired');
+      if (!pedido || pedido.currency !== MOEDA || !CFG.metodos.includes(pedido.metodo)) return store.encerrar(id, 'expired');
       const { status } = await consultarPedido(pedido);
-      // transferência pode chegar tarde (fim de semana); cartão sem pagar em 1 dia já não vai
-      const prazo = pedido.metodo === 'transferencia' ? 3 * 86400e3 : 86400e3;
+      // transferência AR pode chegar tarde (fim de semana); Nequi/Bre-B vencem em minutos; cartão sem pagar em 1 dia já não vai
+      const prazo = pedido.metodo === 'transferencia' ? 3 * 86400e3 : ehXPag(pedido.metodo) ? 2 * 3600e3 : 86400e3;
       if (status === 'pending' && Date.now() - criado > prazo) return store.encerrar(id, 'expired');
       await registrarStatus(pedido, status, 'admin');
     } catch (e) { log('[admin] erro ao conferir', id, e.message); }
@@ -718,8 +757,8 @@ app.get('/api/admin/pedidos', exigeSessao, async (req, res) => {
   try {
     const [, pagamentos] = await Promise.all([comTimeout(conferirPendentes(), 8000), diagnostico()]);
     const [gerados, falhas, logs] = await Promise.all([store.listar('gerados'), store.falhas(), store.logs()]);
-    // só os registos deste site (AR / ARS); pedidos de outros países no mesmo banco ficam fora do painel
-    const pedidos = gerados.filter(p => p.currency === MOEDA && String(p.id).startsWith('sh-ar-')).map(({ fbp, fbc, ip, ua, pagina, ...p }) => p);
+    // só os registos deste país; pedidos de outros países no mesmo banco ficam fora do painel
+    const pedidos = gerados.filter(p => p.currency === MOEDA && String(p.id).startsWith(CFG.prefixo)).map(({ fbp, fbc, ip, ua, pagina, ...p }) => p);
     res.json({ pedidos, falhas: falhas.filter(f => f.pais === PAIS).map(({ ip, ...f }) => f), logs: logs.filter(l => l.pais === PAIS), moeda: MOEDA, pagamentos });
   } catch (e) {
     log('[admin] erro', e.message);
@@ -750,7 +789,7 @@ export default app;
 // Local: sobe o servidor. Na Vercel (ou nos testes) quem chama o app é a plataforma.
 if (!env.VERCEL && !env.SEM_LISTEN) {
   app.listen(PORT, () => {
-    log(`Tu Historia (AR) em http://localhost:${PORT}`);
+    log(`Tu Historia (${PAIS} / ${MOEDA} · ${CFG.metodos.join(', ')}) em http://localhost:${PORT}`);
     log(`XPag ${XPAG_ENV}${TEM_XPAG ? '' : ' — FALTA XPAG_CLIENT_ID / XPAG_CLIENT_SECRET'} · webhook /webhooks/xpag`);
     log(`Stripe ${STRIPE_MODO}${TEM_STRIPE ? '' : ' — FALTA STRIPE_SECRET_KEY / STRIPE_PUBLISHABLE_KEY'}${stripeWhSecret() ? ' · webhook assinado' : ' · webhook sem secret (confirmado por consulta)'}`);
     log(`Pedidos: ${REDIS_URL ? 'Upstash Redis' : 'arquivo local ' + (env.DATA_FILE || 'data/pedidos.json')}`);

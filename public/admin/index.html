@@ -301,14 +301,20 @@ button{cursor:pointer}
   'use strict';
   const $ = id => document.getElementById(id);
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const eur = v => Number(v || 0).toLocaleString('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 });
-  const TZ = 'America/Argentina/Buenos_Aires';
-  const fDia = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
-  const fData = new Intl.DateTimeFormat('pt-PT', { timeZone: TZ, day: '2-digit', month: 'short' });
-  const fHora = new Intl.DateTimeFormat('pt-PT', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
-  const fCompleta = new Intl.DateTimeFormat('pt-PT', { timeZone: TZ, dateStyle: 'medium', timeStyle: 'short' });
-  const fCompletaSeg = new Intl.DateTimeFormat('pt-PT', { timeZone: TZ, dateStyle: 'medium', timeStyle: 'medium' });
-  const fHoraSeg = new Intl.DateTimeFormat('pt-PT', { timeZone: TZ, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const eur = v => Number(v || 0).toLocaleString(MOEDA === 'COP' ? 'es-CO' : 'es-AR', { style: 'currency', currency: MOEDA, maximumFractionDigits: 0 });
+  // fuso do país do site (vem do servidor): AR Buenos Aires, CO Bogotá
+  let fDia, fData, fHora, fCompleta, fCompletaSeg, fHoraSeg, tzAtual;
+  function usarFuso(TZ) {
+    if (TZ === tzAtual) return; tzAtual = TZ;
+    fDia = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
+    fData = new Intl.DateTimeFormat('pt-PT', { timeZone: TZ, day: '2-digit', month: 'short' });
+    fHora = new Intl.DateTimeFormat('pt-PT', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
+    fCompleta = new Intl.DateTimeFormat('pt-PT', { timeZone: TZ, dateStyle: 'medium', timeStyle: 'short' });
+    fCompletaSeg = new Intl.DateTimeFormat('pt-PT', { timeZone: TZ, dateStyle: 'medium', timeStyle: 'medium' });
+    fHoraSeg = new Intl.DateTimeFormat('pt-PT', { timeZone: TZ, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+  usarFuso('America/Argentina/Buenos_Aires');
+  let MOEDA = 'ARS';
   const dia = d => fDia.format(new Date(d));
   const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
@@ -329,7 +335,7 @@ button{cursor:pointer}
   const UTM = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'src', 'sck'];
 
   const EVENTO = {
-    transferencia_gerada: 'CVU gerado (transferência)', cartao_aberto: 'Pagamento com cartão iniciado',
+    transferencia_gerada: 'CVU gerado (transferência)', pagamento_gerado: 'Pagamento gerado (XPag)', cartao_aberto: 'Pagamento com cartão iniciado',
     cartao_recusado: 'Cartão recusado', pagamento_confirmado: 'Pagamento confirmado', pagamento_expirado: 'Pagamento expirado',
     pagamento_recusado: 'Pagamento recusado', pagamento_estornado: 'Pagamento estornado',
     email_invalido: 'E-mail inválido', nome_invalido: 'Nome e apelido inválidos', pagamento_falhou: 'Pagamento não concluído no formulário',
@@ -351,7 +357,7 @@ button{cursor:pointer}
   const st = { pedidos: [], falhas: [], logs: [], vista: 'pedidos', nivel: null, limiteLogs: 150, periodo: 'hoje', tab: 'todos', busca: '', limite: 100, carregadoEm: 0, aberto: null };
 
   const extrasDe = p => [p.addon_colorir && 'Colorir', p.addon_expressa && 'Expressa', p.obExtras && '+2 Histórias', p.obCartinha && 'Carta Papá Noel'].filter(Boolean);
-  const metodoTxt = p => ({ transferencia: 'Transferência', cartao: 'Cartão' }[p.metodo] || p.metodo || '—');
+  const metodoTxt = p => ({ transferencia: 'Transferência', nequi: p.instrucao && !p.instrucao.push && p.instrucao.metodo === 'NEQUI_QR' ? 'Nequi (QR)' : 'Nequi', breb: 'Bre-B', cartao: 'Cartão' }[p.metodo] || p.metodo || '—');
   const crianca = p => p.quizData?.child_name_full || p.quizData?.child_name || 'Sem nome';
   const grupo = s => (s === 'expired' || s === 'rejected') ? 'falhou' : s;
   // Cada vez que o formulário de pagamento reabre (erro no cartão, PIN errado, "tentar de novo")
@@ -422,6 +428,8 @@ button{cursor:pointer}
     const b = $('btnAtualizar'); b.disabled = true;
     try {
       const d = await api('/api/admin/pedidos');
+      if (d.pagamentos?.pais === 'CO') usarFuso('America/Bogota'); else usarFuso('America/Argentina/Buenos_Aires');
+      MOEDA = d.moeda || MOEDA;
       pintarPagamentos(d.pagamentos);
       st.falhas = (d.falhas || []).map((f, i) => ({ ...f, _i: 'f' + i }));
       st.pedidos = agrupar(d.pedidos || [], st.falhas);
@@ -444,7 +452,7 @@ button{cursor:pointer}
     if (!g) { el.hidden = true; return; }
     const x = g.xpag, s = g.stripe, partes = []; let mal = false;
     if (!x.chaves) { mal = true; partes.push('XPag: credenciais não configuradas — cadastre <code>XPAG_CLIENT_ID</code> e <code>XPAG_CLIENT_SECRET</code> na Vercel. Sem elas a transferência não aparece.'); }
-    else if (x.erro) { mal = true; partes.push(`XPag: a consulta falhou — <code>${esc(x.erro)}</code>. Confirme as chaves e se o cash-in ARS está liberado.`); }
+    else if (x.erro) { mal = true; partes.push(`XPag: a consulta falhou — <code>${esc(x.erro)}</code>. Confirme as chaves e se o cash-in em ${esc(g.moeda)} está liberado.`); }
     else partes.push(`XPag ligada · <code>${esc(x.ambiente)}</code> · webhook <code>${esc(x.webhook)}</code> (enviado em cada cobrança)`);
     if (!s.chaves) { mal = true; partes.push(s.erro ? `Stripe: <code>${esc(s.erro)}</code>` : 'Stripe: chaves não configuradas — cadastre <code>STRIPE_SECRET_KEY</code> e <code>STRIPE_PUBLISHABLE_KEY</code>. Sem elas o cartão não aparece.'); }
     else if (s.erro) { mal = true; partes.push(`Stripe: a chave foi recusada — <code>${esc(s.erro)}</code>.`); }
@@ -580,10 +588,10 @@ button{cursor:pointer}
     if (f.tipo === 'stripe_js') return 'O formulário da Stripe não carregou no navegador do cliente (rede, bloqueador ou chave pública errada). Confirme a STRIPE_PUBLISHABLE_KEY.';
     if (f.tipo === 'sem_chave') return 'Cadastre as chaves (XPAG_CLIENT_ID/XPAG_CLIENT_SECRET ou STRIPE_SECRET_KEY/STRIPE_PUBLISHABLE_KEY) nas variáveis da Vercel e faça redeploy.';
     if (f.tipo === 'xpag_sem_resposta' || f.tipo === 'stripe_sem_resposta') return 'O provedor não respondeu a tempo. Se o cliente tentar de novo, é usada a mesma referência — não duplica a cobrança.';
-    if (f.provedor === 'xpag' && (f.http === 401 || f.http === 403)) return 'A XPag recusou a credencial ou a permissão de cash-in (ARS). Confirme as chaves em Integrações → API e se a conta tem ARS liberado.';
+    if (f.provedor === 'xpag' && (f.http === 401 || f.http === 403)) return 'A XPag recusou a credencial ou a permissão de cash-in. Confirme as chaves em Integrações → API e se a conta tem ARS liberado.';
     if (f.provedor === 'stripe' && (f.http === 401 || f.http === 403)) return 'A Stripe recusou a chave secreta. Confirme a STRIPE_SECRET_KEY (live ou test).';
-    if (f.codigo === 'currency_not_enabled' || f.codigo === 'currency_not_supported') return 'A moeda ARS não está liberada nesta conta XPag. Peça à XPag para ativar.';
-    if (f.codigo === 'amount_below_min' || f.codigo === 'amount_above_limit') return 'O valor está fora do limite da XPag para ARS. Confirme os limites com a XPag.';
+    if (f.codigo === 'currency_not_enabled' || f.codigo === 'currency_not_supported') return 'A moeda (ARS/COP) não está liberada nesta conta XPag. Peça à XPag para ativar.';
+    if (f.codigo === 'amount_below_min' || f.codigo === 'amount_above_limit') return 'O valor está fora do limite da XPag (na Colômbia o mínimo é 10.000 COP). Confirme os limites com a XPag.';
     if (f.codigo === 'kyc_required') return 'A XPag exige o KYC da conta concluído antes de cobrar.';
     return f.provedor === 'stripe' ? 'Se repetir, veja o pagamento no painel da Stripe (Pagamentos → filtrar pela referência).' : 'Se repetir, envie a referência do pedido ao suporte da XPag.';
   }
@@ -731,6 +739,8 @@ button{cursor:pointer}
         <dt>Pagamento</dt><dd>${esc(metodoTxt(p))}${p.stripePi ? ` · ${esc(p.stripePi)}` : ''}${p.xpagRequest ? ` · ${esc(p.xpagRequest)}` : ''}${p.sandbox ? ' · <b>sandbox</b>' : ''}</dd>
         ${p.documento ? `<dt>CUIT/CUIL</dt><dd class="num">${esc(p.documento)}</dd>` : ''}
         ${p.instrucao?.cvu ? `<dt>CVU mostrado</dt><dd class="num">${esc(p.instrucao.cvu)}</dd>` : ''}
+        ${p.instrucao?.chave ? `<dt>Llave Bre-B</dt><dd class="num">${esc(p.instrucao.chave)}</dd>` : ''}
+        ${p.celular ? `<dt>Celular Nequi</dt><dd class="num">${esc(p.celular)}</dd>` : ''}
         ${p.motivoFalha ? `<dt>Motivo</dt><dd>${esc([p.motivoFalha.codigo, p.motivoFalha.mensagem].filter(Boolean).join(' · '))}</dd>` : ''}
         <dt>Extras</dt><dd>${ex.length ? ex.map(e => `<span class="chip">${esc(e)}</span>`).join(' ') : 'Nenhum'}</dd>
         <dt>Desconto</dt><dd>${q.has_discount === 'Sim' ? 'Sim' : 'Não'}</dd>
@@ -750,7 +760,7 @@ button{cursor:pointer}
     if (ts.length < 2 && !fs.length && !p.motivoFalha) return '';
     const itens = ts.map((x, i) => {
       const erros = fs.filter(f => f.pedido && (f.pedido === x.reference || f.pedido === x.id));
-      const est = x.status === 'pago' ? `Pago (${metodoTxt(x)})` : x.status === 'expired' ? `Expirado (${metodoTxt(x)})` : x.metodo === 'transferencia' ? 'CVU gerado, sem transferência' : erros.length ? 'Cartão recusado / não concluído' : 'Cartão iniciado, sem pagar';
+      const est = x.status === 'pago' ? `Pago (${metodoTxt(x)})` : x.status === 'expired' ? `Expirado (${metodoTxt(x)})` : x.metodo === 'transferencia' ? 'CVU gerado, sem transferência' : x.metodo === 'nequi' || x.metodo === 'breb' ? `${metodoTxt(x)} gerado, sem pagar` : erros.length ? 'Cartão recusado / não concluído' : 'Cartão iniciado, sem pagar';
       return `<li style="margin:0 0 10px"><strong class="num">${esc(fHoraSeg.format(new Date(x.criadoEm)))}</strong> · Tentativa ${i + 1} · ${esc(est)}${x.status !== 'pago' && x.status !== 'pendente' ? ' · ' + esc(ESTADO[x.status] || x.status) : ''}
         ${erros.map(f => `<div style="margin-top:4px;color:var(--ink-2)"><span class="cod">${esc(f.codigo || 'sem código')}</span> ${esc(f.mensagem || '')}</div>`).join('')}
         ${x.motivoFalha ? `<div style="margin-top:4px;color:var(--ink-2)">Banco: <span class="cod">${esc(x.motivoFalha.codigo || 'sem código')}</span> ${esc(x.motivoFalha.mensagem || '')}</div>` : ''}

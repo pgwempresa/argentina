@@ -1,4 +1,4 @@
-// Cliente server-side da XPag (transferência bancária ARS por CVU). Sem dependências.
+// Cliente server-side da XPag. AR: transferência ARS por CVU. CO: Nequi (push/QR) e Bre-B em COP. Sem dependências.
 // Credenciais só no backend (variáveis de ambiente); nunca vão para o browser nem para os logs.
 // Docs: https://xpag.global/docs  (cash-in, consulta, webhooks)
 
@@ -48,7 +48,7 @@ export function criarXPag(cfg) {
   }
 
   return {
-    /** POST /cashin — cobrança. Para ARS: method BANK_TRANSFER (CVU). */
+    /** POST /cashin — cobrança. ARS: BANK_TRANSFER (CVU). COP: NEQUI_PUSH | NEQUI_QR | BREB. */
     cashin: payload => pedido('POST', '/cashin', payload),
     /** GET /consult-transaction — estado e, no ARS assíncrono, a instrução (payee_data / checkout_url). */
     consultar: ref => pedido('GET', '/consult-transaction?' + new URLSearchParams(ref)),
@@ -80,25 +80,43 @@ export function mapearEstadoXPag(s) {
 }
 
 /**
- * Tira da resposta da XPag (cash-in, consulta ou webhook) os dados que o cliente precisa para transferir.
- * Aceita as variações documentadas: payee_data { name, accountNumber, bankName } e checkout_url.
- * @returns {{ cvu?: string, alias?: string, titular?: string, banco?: string, checkoutUrl?: string } | null}
+ * Tira da resposta da XPag (cash-in, consulta ou webhook) o que o cliente precisa para pagar.
+ *  AR (BANK_TRANSFER): payee_data { name, accountNumber (CVU), bankName } ou checkout_url
+ *  CO (NEQUI_QR / BREB): code / copy_paste (EMV), qr_url (imagem), breb_key, payee_data { qr, key }, expire_minutes
+ *  CO (NEQUI_PUSH): sem QR — o pedido de pagamento vai para a app Nequi do celular
+ * @returns {{ cvu?: string, alias?: string, titular?: string, banco?: string, checkoutUrl?: string,
+ *   qr?: string, qrImg?: string, chave?: string, expiraMin?: number, metodo?: string } | null}
  */
-export function instrucaoTransferencia(d) {
+export function instrucaoPagamento(d) {
   if (!d || typeof d !== 'object') return null;
   const pd = d.payee_data && typeof d.payee_data === 'object' ? d.payee_data : {};
   const txt = (v, n = 120) => (typeof v === 'string' || typeof v === 'number') && String(v).trim() ? String(v).trim().slice(0, n) : undefined;
+  const https = v => (typeof v === 'string' && /^https:\/\//.test(v) ? v.slice(0, 1000) : undefined);
   const cvu = txt(pd.accountNumber || pd.account_number || pd.cvu || pd.cbu, 40);
-  const https = v => (typeof v === 'string' && /^https:\/\//.test(v) ? v.slice(0, 500) : undefined);
+  const emv = txt(pd.qr || d.copy_paste || d.copyPaste || d.code, 1000);
   const out = {
     cvu: cvu && /^\d{22}$/.test(cvu.replace(/\D/g, '')) ? cvu.replace(/\D/g, '') : undefined,
-    alias: txt(pd.alias || pd.key, 60),
+    alias: txt(pd.alias, 60),
     titular: txt(pd.name || pd.beneficiary_name || d.beneficiary),
     banco: txt(pd.bankName || pd.bank_name || pd.bank || d.bank_name),
     checkoutUrl: https(d.checkout_url) || https(pd.redirectUrl),
+    qr: emv && /^0002\d{2}/.test(emv) ? emv : undefined, // EMV (Nequi / Bre-B)
+    qrImg: https(d.qr_url),
+    chave: txt(d.breb_key || pd.key, 60),
+    expiraMin: Number(d.expire_minutes) > 0 ? Math.min(Number(d.expire_minutes), 10080) : undefined,
+    metodo: txt(d.method, 30),
   };
   for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k];
-  return out.cvu || out.alias || out.checkoutUrl ? out : null;
+  return out.cvu || out.alias || out.checkoutUrl || out.qr || out.qrImg || out.chave ? out : null;
+}
+/** @deprecated nome antigo */
+export const instrucaoTransferencia = instrucaoPagamento;
+
+/** Celular colombiano para o Nequi: 10 dígitos começando por 3 (aceita +57 na frente). */
+export function celularCO(v) {
+  let d = String(v || '').replace(/\D/g, '');
+  if (d.length === 12 && d.startsWith('57')) d = d.slice(2);
+  return /^3\d{9}$/.test(d) ? d : null;
 }
 
 /** CUIT/CUIL argentino: 11 dígitos com dígito verificador (módulo 11). */

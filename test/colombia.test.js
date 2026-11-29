@@ -1,0 +1,114 @@
+// Colômbia (PAIS=CO): Nequi (notificação no app; cai para QR se o número não tiver Nequi), Bre-B e cartão em COP.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const XSECRET = 'xpag_secret_co';
+const xp = { pedidos: [], cobrancas: new Map(), semNequi: false };
+const sp = { pedidos: [] };
+const realFetch = globalThis.fetch;
+const json = (s, o) => new Response(JSON.stringify(o), { status: s, headers: { 'content-type': 'application/json' } });
+globalThis.fetch = async (url, opt = {}) => {
+  url = String(url);
+  if (url.startsWith('https://api.xpag.global/cashin')) {
+    const b = JSON.parse(opt.body); xp.pedidos.push(b);
+    if (b.amount < 10000) return json(422, { ok: false, error: 'mínimo 10.000 COP', error_code: 'amount_below_min' });
+    const rn = 'cop_' + crypto.randomBytes(4).toString('hex');
+    let r = { ok: true, currency: 'COP', amount: b.amount, fee: 500, request_number: rn, transaction_id: rn, status: 'pending', transfer_type: 'QR', awaiting_instruction: false, method_requested: b.method };
+    if (b.method === 'NEQUI_PUSH' && !xp.semNequi) r = { ...r, method: 'NEQUI_PUSH', expire_minutes: 45 };
+    else if (b.method === 'NEQUI_PUSH') r = { ...r, method: 'NEQUI_QR', code: '00020101021226NEQUI', copy_paste: '00020101021226NEQUI', qr_url: 'https://quickchart.io/qr?x', expire_minutes: 45 };
+    else r = { ...r, method: 'BREB', code: '00020101021226BREB', copy_paste: '00020101021226BREB', qr_url: 'https://quickchart.io/qr?y', breb_key: '@XPAG0000ABCDEF12', expire_minutes: 15,
+      payee_data: { transferType: 'QR', qr: '00020101021226BREB', key: '@XPAG0000ABCDEF12' } };
+    xp.cobrancas.set(b.external_id, { ...b, status: 'pending' });
+    return json(200, r);
+  }
+  if (url.startsWith('https://api.xpag.global/consult-transaction')) {
+    const c = xp.cobrancas.get(new URL(url).searchParams.get('external_id')) || [...xp.cobrancas.values()][0];
+    return json(200, { ok: true, type: 'cashin', status: c.status, amount: c.amount, currency: 'COP', external_id: c.external_id });
+  }
+  if (url.startsWith('https://api.stripe.com/v1/payment_intents')) {
+    const b = Object.fromEntries(new URLSearchParams(opt.body)); sp.pedidos.push(b);
+    return json(200, { id: 'pi_co1', amount: Number(b.amount), currency: b.currency, status: 'requires_payment_method', client_secret: 'pi_co1_secret', metadata: { reference: b['metadata[reference]'] } });
+  }
+  return realFetch(url, opt);
+};
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sh-co-'));
+Object.keys(process.env).filter(k => /KV_REST_API|UPSTASH/.test(k)).forEach(k => delete process.env[k]);
+Object.assign(process.env, {
+  SEM_LISTEN: '1', PAIS: 'CO', DATA_FILE: path.join(dir, 'pedidos.json'), XPAG_ENV: 'production', XPAG_CLIENT_ID: 'xpag_id_co', XPAG_CLIENT_SECRET: XSECRET,
+  STRIPE_SECRET_KEY: 'sk_test_co', STRIPE_PUBLISHABLE_KEY: 'pk_test_co', STRIPE_WEBHOOK_SECRET: 'whsec_co', ADMIN_SENHA: 'x', META_TOKEN: '', SITE_URL: 'https://co.example',
+});
+const { default: app } = await import('../server.js');
+const srv = app.listen(0); await new Promise(r => srv.once('listening', r));
+const B = 'http://127.0.0.1:' + srv.address().port;
+test.after(() => { srv.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+const iniciar = extra => realFetch(B + '/pagamento/iniciar', { method: 'POST', headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ intentId: 'intent_' + crypto.randomUUID(), metodo: 'nequi', celular: '300 123 4567', email: 'maria.rodriguez@gmail.com', nome: 'María Rodríguez', quizData: { has_discount: 'Sim' }, ...extra }) });
+const db = () => JSON.parse(fs.readFileSync(process.env.DATA_FILE, 'utf8'));
+
+test('/config: COP, métodos Nequi, Bre-B e cartão; preços em pesos colombianos', async () => {
+  const c = await (await realFetch(B + '/config')).json();
+  assert.equal(c.pais, 'CO'); assert.equal(c.moeda, 'COP');
+  assert.deepEqual(c.metodos, ['nequi', 'breb', 'cartao']);
+  assert.equal(c.precos.base, 89900);
+});
+
+test('Nequi: notificação no app do celular (NEQUI_PUSH), valor inteiro em COP, sem dados do pagador', async () => {
+  const d = await (await iniciar()).json();
+  assert.equal(d.total, 44900); // 89.900 − 45.000
+  assert.deepEqual(d.instrucao, { push: true, celular: '•••• 4567', expiraMin: 45, metodo: 'NEQUI_PUSH' });
+  const b = xp.pedidos.at(-1);
+  assert.equal(b.currency, 'COP'); assert.equal(b.method, 'NEQUI_PUSH'); assert.equal(b.amount, 44900); assert.equal(b.phone, '3001234567');
+  assert.equal(b.name, undefined); assert.equal(b.document, undefined);
+  assert.ok(d.reference.startsWith('sh-co-'));
+  assert.equal(b.webhook_url, 'https://co.example/webhooks/xpag');
+});
+
+test('Nequi: número sem Nequi → a XPag cai para QR e a página recebe o código', async () => {
+  xp.semNequi = true;
+  try {
+    const d = await (await iniciar()).json();
+    assert.equal(d.instrucao.push, undefined);
+    assert.equal(d.instrucao.metodo, 'NEQUI_QR'); assert.equal(d.instrucao.qr, '00020101021226NEQUI');
+  } finally { xp.semNequi = false; }
+});
+
+test('Nequi: celular inválido não chega à XPag', async () => {
+  const n = xp.pedidos.length;
+  for (const celular of ['', '2001234567', '30012']) {
+    const r = await iniciar({ celular });
+    assert.equal(r.status, 400); assert.equal((await r.json()).code, 'CELULAR_INVALIDO');
+  }
+  assert.equal(xp.pedidos.length, n);
+});
+
+test('Bre-B: llave, QR e validade de 15 min', async () => {
+  const d = await (await iniciar({ metodo: 'breb', celular: '' })).json();
+  assert.equal(xp.pedidos.at(-1).method, 'BREB');
+  assert.equal(d.instrucao.chave, '@XPAG0000ABCDEF12'); assert.equal(d.instrucao.qr, '00020101021226BREB');
+  assert.equal(d.instrucao.expiraMin, 15);
+  assert.ok(db().pedidos[d.reference].expiraEm);
+});
+
+test('métodos de outro país são recusados (transferência AR na Colômbia)', async () => {
+  const r = await iniciar({ metodo: 'transferencia' });
+  assert.equal(r.status, 400);
+});
+
+test('webhook confirmado (assinado) marca pago', async () => {
+  const d = await (await iniciar({ metodo: 'breb' })).json();
+  const raw = JSON.stringify({ type: 'cashin', status: 'confirmed', amount: 44900, currency: 'COP', external_id: d.reference, e2e: 'E-co-1', method: 'BREB' });
+  const r = await realFetch(B + '/webhooks/xpag', { method: 'POST', headers: { 'content-type': 'application/json', 'X-Webhook-Signature': crypto.createHmac('sha256', XSECRET).update(raw).digest('hex') }, body: raw });
+  assert.equal(r.status, 200);
+  assert.equal(db().pedidos[d.reference].status, 'pago');
+});
+
+test('cartão: PaymentIntent em COP (centavos)', async () => {
+  await iniciar({ metodo: 'cartao' });
+  const b = sp.pedidos.at(-1);
+  assert.equal(b.currency, 'cop'); assert.equal(b.amount, '4490000'); assert.equal(b['metadata[site]'], 'tu-historia-co');
+});

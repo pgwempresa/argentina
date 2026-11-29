@@ -632,6 +632,13 @@
     #sc-checkout .pg-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; color: #111827; letter-spacing: .02em }
     #sc-checkout .pg-copiar { border: 0; background: #28b463; color: #fff; font-weight: 700; font-size: 13px; padding: 0 16px; cursor: pointer; font-family: inherit; flex-shrink: 0 }
     #sc-checkout .pg-titular { font-size: 12px; color: #6b7280; text-align: left; margin: -4px 0 4px }
+    #sc-checkout .pg-push { display: flex; gap: 12px; align-items: center; text-align: left; background: #f5f3ff; border: 1px solid #ddd6fe; border-radius: 8px; padding: 14px; font-size: 13.5px; color: #3b0764; margin-bottom: 12px }
+    #sc-checkout .pg-push-ico { font-size: 28px; line-height: 1 }
+    #sc-checkout #resQr { margin-top: 14px }
+    #sc-checkout .pg-qr-nota { font-size: 12px; color: #6b7280; margin: -6px 0 14px }
+    #sc-checkout .kw-qr-wrap canvas, #sc-checkout .kw-qr-wrap img { width: 100%; height: 100%; object-fit: contain }
+    #sc-checkout .pg-expira { font-size: 12.5px; font-weight: 700; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 6px 10px; display: inline-block; margin-top: 4px }
+    #sc-checkout .pg-expira.fim { color: #b91c1c; background: #fef2f2; border-color: #fecaca }
     #sc-checkout .pg-titulo { font-weight: 700; font-size: 15px; color: #111827; margin: 22px 0 10px }
     #sc-checkout .pg-aviso.erro { color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca }
     #sc-checkout .pg-aviso { font-size: 13px; color: #4b5563; background: #fafafa; border: 1px dashed #d1d5db; border-radius: 8px; padding: 14px; text-align: center }
@@ -1420,28 +1427,29 @@
                 </div>
               </div>
 
-              <!-- Pagamento — transferência (XPag: CVU/alias) ou cartão (Stripe Payment Element) -->
+              <!-- Pagamento — XPag (AR: transferencia CVU · CO: Nequi / Bre-B) ou cartão (Stripe Payment Element).
+                   Os textos com data-t mudam por país (AR voseo · CO tú) — ver TXT no script. -->
               <div id="paymentMethodCard">
-                <div class="pg-titulo">Elegí cómo pagar</div>
-                <div class="pg-metodos" role="radiogroup" aria-label="Medio de pago">
-                  <button type="button" class="pg-metodo" id="mTransf" role="radio" aria-checked="false" onclick="escolherMetodo('transferencia')">
-                    <span class="pg-radio"></span>
-                    <span class="pg-metodo-txt"><strong>Transferencia bancaria</strong><small>Desde tu banco, Mercado Pago, Ualá, Brubank… · CVU</small></span>
-                  </button>
-                  <button type="button" class="pg-metodo" id="mCartao" role="radio" aria-checked="false" onclick="escolherMetodo('cartao')">
-                    <span class="pg-radio"></span>
-                    <span class="pg-metodo-txt"><strong>Tarjeta de crédito o débito</strong><small>Visa, Mastercard, American Express</small></span>
-                  </button>
-                </div>
+                <div class="pg-titulo" data-t="escolha">Elegí cómo pagar</div>
+                <div class="pg-metodos" id="pgMetodos" role="radiogroup" aria-label="Medio de pago"></div>
                 <div class="pg-aviso" id="pgAviso" style="display:none"></div>
 
-                <!-- Transferência: CUIT opcional + gerar o CVU -->
+                <!-- AR · transferência: CUIT opcional -->
                 <div id="pgTransf" style="display:none">
                   <div class="kiwi-input">
                     <input class="kiwi-input-field" id="fCuit" type="text" inputmode="numeric" placeholder=" " autocomplete="off" maxlength="13">
                     <label class="kiwi-label">CUIT / CUIL (opcional)</label>
                   </div>
                   <div class="pg-nota">Transferí desde una cuenta <strong>a tu nombre</strong>: así acreditamos el pago automáticamente.</div>
+                </div>
+
+                <!-- CO · Nequi: celular que recebe a notificação -->
+                <div id="pgNequi" style="display:none">
+                  <div class="kiwi-input">
+                    <input class="kiwi-input-field" id="fCel" type="tel" inputmode="numeric" placeholder=" " autocomplete="tel-national" maxlength="16">
+                    <label class="kiwi-label">Celular Nequi</label>
+                  </div>
+                  <div class="pg-nota">Te llegará una <strong>notificación en tu app Nequi</strong> para aprobar el pago.</div>
                 </div>
 
                 <!-- Cartão: formulário seguro da Stripe -->
@@ -1454,57 +1462,72 @@
                 <div class="kw-erro" id="erroCheckout"></div>
                 <div class="kw-security-row">
                   <div class="kw-sec-icon"><svg viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></div>
-                  <div class="kw-sec-text">Pago seguro y cifrado. Los datos de tu tarjeta los procesa Stripe y no pasan por nuestro servidor.</div>
+                  <div class="kw-sec-text" id="pgSeguro">Pago seguro y cifrado. Los datos de tu tarjeta los procesa Stripe y no pasan por nuestro servidor.</div>
                 </div>
               </div><!-- /paymentMethodCard -->
 
-              <!-- Transferência gerada: dados para transferir + espera da confirmação -->
+              <!-- Pagamento gerado (XPag): CVU · notificação Nequi · llave Bre-B / QR — e a espera da confirmação -->
               <div class="kw-pix-result" id="transfDisplay" style="display:none;margin-top:20px">
-                <div class="kw-pix-title">Transferí para terminar tu compra</div>
-                <div class="kw-pix-sub">Copiá los datos en la app de tu banco o billetera. Transferí el monto exacto.</div>
+                <div class="kw-pix-title" id="resTitulo"></div>
+                <div class="kw-pix-sub" id="resSub"></div>
                 <div class="kw-pix-total" id="transfTotal">$ 0</div>
-                <div id="transfPreparando" class="kw-await-bar" style="display:none"><div class="kw-spin"></div> Generando los datos para transferir…</div>
+                <div id="transfPreparando" class="kw-await-bar" style="display:none"><div class="kw-spin"></div> <span data-t="preparando">Generando los datos para pagar…</span></div>
+
+                <div class="pg-push" id="resPush" style="display:none">
+                  <div class="pg-push-ico">📲</div>
+                  <div id="resPushTxt"></div>
+                </div>
                 <div id="transfDados" style="display:none">
-                  <div id="transfCvuWrap">
+                  <div id="transfCvuWrap" style="display:none">
                     <div class="kw-cc-label">CVU</div>
-                    <div class="kw-cc-box"><div class="kw-cc-text pg-mono" id="transfCvu"></div><button type="button" class="pg-copiar" onclick="copiarDado('transfCvu', this)">Copiar</button></div>
+                    <div class="kw-cc-box"><div class="kw-cc-text pg-mono" id="transfCvu"></div><button type="button" class="pg-copiar" onclick="copiarDado('transfCvu', this)" data-t="copiar">Copiar</button></div>
                   </div>
                   <div id="transfAliasWrap" style="display:none">
                     <div class="kw-cc-label">Alias</div>
-                    <div class="kw-cc-box"><div class="kw-cc-text pg-mono" id="transfAlias"></div><button type="button" class="pg-copiar" onclick="copiarDado('transfAlias', this)">Copiar</button></div>
+                    <div class="kw-cc-box"><div class="kw-cc-text pg-mono" id="transfAlias"></div><button type="button" class="pg-copiar" onclick="copiarDado('transfAlias', this)" data-t="copiar">Copiar</button></div>
                   </div>
-                  <div class="kw-cc-label">Monto</div>
-                  <div class="kw-cc-box"><div class="kw-cc-text pg-mono" id="transfMonto"></div><button type="button" class="pg-copiar" onclick="copiarDado('transfMonto', this)">Copiar</button></div>
+                  <div id="transfChaveWrap" style="display:none">
+                    <div class="kw-cc-label">Llave Bre-B</div>
+                    <div class="kw-cc-box"><div class="kw-cc-text pg-mono" id="transfChave"></div><button type="button" class="pg-copiar" onclick="copiarDado('transfChave', this)" data-t="copiar">Copiar</button></div>
+                  </div>
+                  <div id="transfMontoWrap">
+                    <div class="kw-cc-label" data-t="montoLbl">Monto</div>
+                    <div class="kw-cc-box"><div class="kw-cc-text pg-mono" id="transfMonto"></div><button type="button" class="pg-copiar" onclick="copiarDado('transfMonto', this)" data-t="copiar">Copiar</button></div>
+                  </div>
                   <div class="pg-titular" id="transfTitular"></div>
                 </div>
-                <a class="kw-pay-btn" id="transfLink" href="#" target="_blank" rel="noopener" style="display:none;text-decoration:none">Ver los datos para transferir</a>
-                <div class="kw-await-bar" id="transfAguarda" style="margin-top:14px"><div class="kw-spin"></div> Esperando tu transferencia… esta página se actualiza sola.</div>
+                <div id="resQr" style="display:none">
+                  <div class="kw-qr-wrap" id="resQrBox"></div>
+                  <div class="pg-qr-nota" id="resQrNota"></div>
+                </div>
+                <a class="kw-pay-btn" id="transfLink" href="#" target="_blank" rel="noopener" style="display:none;text-decoration:none" data-t="verDados">Ver los datos para pagar</a>
+                <div class="pg-expira" id="resExpira" style="display:none"></div>
+                <div class="kw-await-bar" id="transfAguarda" style="margin-top:14px"><div class="kw-spin"></div> <span id="resAguardaTxt"></span></div>
                 <div class="kw-pix-steps">
-                  <div class="kw-pix-steps-title">Cómo pagar</div>
-                  <div class="kw-pix-step"><div class="kw-pix-step-num">1</div><div class="kw-pix-step-txt">Abrí la app de tu banco o billetera y elegí <strong>Transferir</strong>.</div></div>
-                  <div class="kw-pix-step"><div class="kw-pix-step-num">2</div><div class="kw-pix-step-txt">Pegá el <strong>CVU</strong> y transferí el <strong>monto exacto</strong> desde una cuenta a tu nombre.</div></div>
-                  <div class="kw-pix-step"><div class="kw-pix-step-num">3</div><div class="kw-pix-step-txt">Listo: cuando se acredite, te avisamos acá y por correo.</div></div>
+                  <div class="kw-pix-steps-title" data-t="comoPagar">Cómo pagar</div>
+                  <div id="resPassos"></div>
                 </div>
                 <div class="kw-falhou" id="transfFalhou" style="display:none">
                   <div class="kw-falhou-txt" id="transfFalhouTxt"></div>
-                  <button class="kw-pay-btn" onclick="tentarDeNovo()">Generar nuevos datos</button>
+                  <button class="kw-pay-btn" onclick="tentarDeNovo()" data-t="gerarNovo">Generar nuevos datos</button>
                 </div>
-                <button type="button" class="kw-link-btn" id="transfTrocar" onclick="tentarDeNovo()">Prefiero pagar con tarjeta</button>
+                <button type="button" class="kw-link-btn" id="transfTrocar" onclick="tentarDeNovo(true)" data-t="trocar">Prefiero pagar de otra forma</button>
               </div>
 
               <!-- Cartão: à espera da confirmação -->
               <div class="kw-pix-result" id="esperaDisplay" style="display:none;margin-top:20px">
-                <div class="kw-pix-title">Confirmando el pago</div>
-                <div class="kw-pix-sub">No cierres esta página.</div>
+                <div class="kw-pix-title" data-t="confirmando">Confirmando el pago</div>
+                <div class="kw-pix-sub" data-t="naoFeche">No cierres esta página.</div>
                 <div class="kw-pix-total" id="esperaTotal">$ 0</div>
                 <div id="esperaAguarda">
-                  <div class="kw-await-bar"><div class="kw-spin"></div> Esperando la confirmación…</div>
+                  <div class="kw-await-bar"><div class="kw-spin"></div> <span data-t="esperandoConf">Esperando la confirmación…</span></div>
                 </div>
                 <div class="kw-falhou" id="esperaFalhou" style="display:none">
                   <div class="kw-falhou-txt" id="esperaFalhouTxt"></div>
-                  <button class="kw-pay-btn" onclick="tentarDeNovo()">Intentar de nuevo</button>
+                  <button class="kw-pay-btn" onclick="tentarDeNovo()" data-t="tentar">Intentar de nuevo</button>
                 </div>
               </div>
+
               <!-- Footer — termos + recaptcha -->
               <div class="kw-footer">
                 <article>
@@ -1741,7 +1764,8 @@ function getFbc(){let f=getCookie('_fbc');if(!f){const c=new URLSearchParams(win
 function getUTMsFresh(){const f=capUTMs();if(Object.keys(f).length>Object.keys(UTMs).length)UTMs=f;return UTMs}
 
 function getVal(id){const el=document.getElementById(id);return el?el.value.trim():''}
-function fmtMoeda(v){return Number(v||0).toLocaleString('es-AR',{style:'currency',currency:'ARS',minimumFractionDigits:0,maximumFractionDigits:Number(v)%1?2:0})}
+const MOEDA_FMT = { locale: 'es-AR', moeda: 'ARS' }; // o país vem do servidor (/config)
+function fmtMoeda(v){return Number(v||0).toLocaleString(MOEDA_FMT.locale,{style:'currency',currency:MOEDA_FMT.moeda,minimumFractionDigits:0,maximumFractionDigits:Number(v)%1?2:0})}
 function isValidEmail(v){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)}
 
 function childFirstName(){
@@ -2053,8 +2077,8 @@ function getQuizData(){
     addon_cartinha_noel: obCartinha ? 'Sim':'Não',
     has_discount:      hasDiscount ? 'Sim':'Não',
     total:             calcTotal().tot,
-    idioma:            'es-AR',
-    mercado:           'AR',
+    idioma:            MOEDA_FMT.locale,
+    mercado:           PAIS,
   };
 }
 
@@ -2062,7 +2086,9 @@ function togFaq(el){el.parentElement.classList.toggle('open')}
 
 
 // ════════════════════════════════════════════
-//  CHECKOUT — Transferencia (XPag, CVU) o Tarjeta (Stripe Payment Element)
+//  CHECKOUT — um código, dois países (o servidor diz qual em /config):
+//   AR: Transferencia (XPag, CVU) · Tarjeta (Stripe)
+//   CO: Nequi (notificação no app) · Bre-B (llave/QR, qualquer banco) · Tarjeta (Stripe)
 //  Os dados do cartão ficam nos campos seguros da Stripe e nunca passam pelo nosso servidor.
 //  O pedido só fica pago quando o servidor confirma na XPag/Stripe (webhook ou consulta).
 // ════════════════════════════════════════════
@@ -2071,10 +2097,84 @@ let obCartinha   = false;
 let pedidoId     = null;
 let pollingInt   = null;
 let srvCfg       = {};
+let PAIS = 'AR';
 
 // Preços dos order bumps — atualizados via /config
 let OB_PRECO = 6900;
 let OB_CARTINHA_PRECO = 3900;
+
+// ── Textos por país (AR: voseo · CO: tú) ──
+const TXT = {
+  AR: {
+    escolha: 'Elegí cómo pagar', copiar: 'Copiar', copiado: '¡Copiado!', montoLbl: 'Monto', comoPagar: 'Cómo pagar',
+    preparando: 'Generando los datos para transferir…', verDados: 'Ver los datos para transferir',
+    gerarNovo: 'Generar nuevos datos', trocar: 'Prefiero pagar con tarjeta', tentar: 'Intentar de nuevo',
+    confirmando: 'Confirmando el pago', naoFeche: 'No cierres esta página.', esperandoConf: 'Esperando la confirmación…',
+    aguarda: 'Esperando tu transferencia… esta página se actualiza sola.',
+    emailErr: 'Revisá tu correo: parece que no es correcto.', emailVazio: 'Ingresá tu correo para recibir el libro.',
+    nomeVazio: 'Ingresá tu nombre y apellido.', nomeNum: 'El nombre no puede tener números. Ingresá tus datos reales, p. ej. María González.',
+    nomeErr: 'Ingresá tu nombre y apellido (al menos dos palabras), p. ej. María González.',
+    cuitErr: 'Revisá el CUIT/CUIL: tiene que tener 11 números (o dejalo vacío).', celErr: 'Revisá el celular.',
+    semRede: 'Sin conexión a internet. Revisá tu red e intentá de nuevo.',
+    indisponivel: 'El pago no está disponible en este momento. Intentá de nuevo en unos minutos.',
+    cartaoNaoCarregou: 'No se pudo cargar el pago con tarjeta. Probá con transferencia o intentá en unos minutos.',
+    cartaoRevisar: 'Revisá los datos de la tarjeta.',
+    cartaoRecusado: ' No se te cobró nada: podés intentar de nuevo o pagar por transferencia.',
+    cartaoNaoConcluido: 'El pago no se completó. No se te cobró nada: podés intentar de nuevo.',
+    cartaoFalhou: 'El pago no se confirmó. No se te cobró nada: intentá de nuevo.',
+    semInstrucao: 'No pudimos generar los datos para transferir. No se te cobró nada: intentá de nuevo.',
+    venceu: 'La transferencia venció o no se acreditó. Si ya transferiste, escribinos con el comprobante; si no, generá nuevos datos.',
+    vence: 'Vence en ', venceuJa: 'Venció el tiempo para pagar.', okEmail: 'el correo que ingresaste',
+    processando: 'Procesando el pago…', gerando: 'Generando los datos…', carregando: 'Cargando el pago…',
+  },
+  CO: {
+    escolha: 'Elige cómo pagar', copiar: 'Copiar', copiado: '¡Copiado!', montoLbl: 'Valor', comoPagar: 'Cómo pagar',
+    preparando: 'Generando tu pago…', verDados: 'Ver los datos para pagar',
+    gerarNovo: 'Generar un pago nuevo', trocar: 'Prefiero pagar de otra forma', tentar: 'Intentar de nuevo',
+    confirmando: 'Confirmando el pago', naoFeche: 'No cierres esta página.', esperandoConf: 'Esperando la confirmación…',
+    aguarda: 'Esperando tu pago… esta página se actualiza sola.',
+    emailErr: 'Revisa tu correo: parece que no es correcto.', emailVazio: 'Escribe tu correo para recibir el libro.',
+    nomeVazio: 'Escribe tu nombre y apellido.', nomeNum: 'El nombre no puede tener números. Escribe tus datos reales, p. ej. María Rodríguez.',
+    nomeErr: 'Escribe tu nombre y apellido (al menos dos palabras), p. ej. María Rodríguez.',
+    cuitErr: 'Revisa el documento.', celErr: 'Escribe tu celular Nequi: 10 números, empieza por 3 (p. ej. 300 123 4567).',
+    semRede: 'Sin conexión a internet. Revisa tu red e inténtalo de nuevo.',
+    indisponivel: 'El pago no está disponible en este momento. Inténtalo de nuevo en unos minutos.',
+    cartaoNaoCarregou: 'No se pudo cargar el pago con tarjeta. Prueba con Nequi o Bre-B, o inténtalo en unos minutos.',
+    cartaoRevisar: 'Revisa los datos de la tarjeta.',
+    cartaoRecusado: ' No se te cobró nada: puedes intentarlo de nuevo o pagar con Nequi o Bre-B.',
+    cartaoNaoConcluido: 'El pago no se completó. No se te cobró nada: puedes intentarlo de nuevo.',
+    cartaoFalhou: 'El pago no se confirmó. No se te cobró nada: inténtalo de nuevo.',
+    semInstrucao: 'No pudimos generar el pago. No se te cobró nada: inténtalo de nuevo.',
+    venceu: 'El pago venció o no se completó. Si ya pagaste, escríbenos con el comprobante; si no, genera un pago nuevo.',
+    vence: 'Vence en ', venceuJa: 'Se acabó el tiempo para pagar.', okEmail: 'el correo que escribiste',
+    processando: 'Procesando el pago…', gerando: 'Generando el pago…', carregando: 'Cargando el pago…',
+  },
+};
+const tx = k => (TXT[PAIS] && TXT[PAIS][k]) || TXT.AR[k] || '';
+
+// Métodos: rótulo na lista, botão e tela depois de gerar (passos em HTML fixo, sem dados do cliente)
+const METODOS = {
+  transferencia: {
+    titulo: 'Transferencia bancaria', sub: 'Desde tu banco, Mercado Pago, Ualá, Brubank… · CVU', btn: 'Generar datos para transferir',
+    resTitulo: 'Transferí para terminar tu compra', resSub: 'Copiá los datos en la app de tu banco o billetera. Transferí el monto exacto.',
+    passos: ['Abrí la app de tu banco o billetera y elegí <strong>Transferir</strong>.', 'Pegá el <strong>CVU</strong> y transferí el <strong>monto exacto</strong> desde una cuenta a tu nombre.', 'Listo: cuando se acredite, te avisamos acá y por correo.'],
+  },
+  nequi: {
+    titulo: 'Nequi', sub: 'Te llega una notificación a tu app Nequi para aprobar', btn: 'Pagar con Nequi',
+    resTitulo: 'Aprueba el pago en tu app Nequi', resSub: 'Te enviamos una solicitud de pago. Ábrela en Nequi y acéptala.',
+    passos: ['Abre la app <strong>Nequi</strong> en tu celular.', 'Toca la notificación de pago y <strong>acéptala</strong> (revisa también «Pagos pendientes»).', 'Listo: cuando se apruebe, te avisamos aquí y por correo.'],
+    // a XPag cai para QR quando o número não tem Nequi
+    qrTitulo: 'Paga con el QR de Nequi', qrSub: 'Ese número no tiene Nequi activo, así que generamos un código QR.',
+    qrPassos: ['Abre <strong>Nequi</strong> y toca <strong>Pagar con QR</strong>.', 'Escanea el código desde otro celular o tu computador y confirma el valor.', 'Listo: cuando se apruebe, te avisamos aquí y por correo.'],
+  },
+  breb: {
+    titulo: 'Bre-B · cualquier banco', sub: 'Bancolombia, Davivienda, Daviplata, Nequi y más, con la llave Bre-B', btn: 'Pagar con Bre-B',
+    resTitulo: 'Paga con la llave Bre-B', resSub: 'Copia la llave en la app de tu banco o billetera y paga el valor exacto.',
+    passos: ['Abre la app de tu banco o billetera y busca <strong>Bre-B</strong> (enviar con llave).', 'Pega la <strong>llave</strong> y paga el <strong>valor exacto</strong>.', 'Listo: cuando se acredite, te avisamos aquí y por correo.'],
+  },
+  cartao: { titulo: 'Tarjeta de crédito o débito', sub: 'Visa, Mastercard, American Express', btn: 'Pagar' },
+};
+const ehXPag = m => m === 'transferencia' || m === 'nequi' || m === 'breb';
 
 const soDig = v => String(v||'').replace(/\D/g,'');
 const novoId = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
@@ -2086,6 +2186,8 @@ const centavos = v => Math.round(Number(v || 0) * 100);
 function getCheckoutEmail(){ return (document.getElementById('fEmail')?.value || '').trim(); }
 function getCheckoutNome(){ return (document.getElementById('fNome')?.value || '').replace(/\s+/g, ' ').trim(); }
 function getCuit(){ return soDig(document.getElementById('fCuit')?.value); }
+function getCel(){ let d = soDig(document.getElementById('fCel')?.value); if(d.length === 12 && d.startsWith('57')) d = d.slice(2); return d; }
+function celValido(d){ return /^3\d{9}$/.test(d); }
 function nomeValido(n){ const p = n.split(' '); return p.length >= 2 && p.every(x => /^[\p{L}][\p{L}'’-]+$/u.test(x)); }
 function cuitValido(v){
   const d = soDig(v); if(!/^\d{11}$/.test(d)) return false;
@@ -2156,22 +2258,24 @@ const SPIN = txt => `<div style="width:16px;height:16px;border:2px solid rgba(25
 
 // Tudo o que muda a cobrança (método, valor, cliente). Se mudar, abre-se outra tentativa.
 function assinaturaPedido(){
-  return JSON.stringify([pg.metodo, getCheckoutEmail().toLowerCase(), getCheckoutNome(), pg.metodo === 'transferencia' ? getCuit() : '', calcTotalCheckout(), hasDiscount, addons.colorir, addons.expressa, obExtras, obCartinha]);
+  return JSON.stringify([pg.metodo, getCheckoutEmail().toLowerCase(), getCheckoutNome(), pg.metodo === 'transferencia' ? getCuit() : '', pg.metodo === 'nequi' ? getCel() : '', calcTotalCheckout(), hasDiscount, addons.colorir, addons.expressa, obExtras, obCartinha]);
 }
 
 // ══════════════════════ PAGAMENTO ══════════════════════
-const pg = { metodo: null, intencao: null, estado: 'bloqueado', stripe: null, elements: null, pe: null, peOk: false, timerInstr: null };
-const metodoLigado = m => !!(srvCfg.metodos && srvCfg.metodos[m]);
+const pg = { metodo: null, intencao: null, estado: 'bloqueado', stripe: null, elements: null, pe: null, peOk: false, timerInstr: null, timerExpira: null, metodosPintados: '' };
+const metodosLigados = () => Array.isArray(srvCfg.metodos) ? srvCfg.metodos.filter(m => METODOS[m]) : [];
+const metodoLigado = m => metodosLigados().includes(m);
 
 function avisoPg(txt, erro){ const a = document.getElementById('pgAviso'); a.textContent = txt || ''; a.style.display = txt ? 'block' : 'none'; a.classList.toggle('erro', !!erro); }
 // O que falta para pagar, dito de forma específica
 function motivoDados(){
   const email = getCheckoutEmail(), nome = getCheckoutNome();
-  if(!isValidEmail(email)) return { txt: email ? 'Revisá tu correo: parece que no es correcto.' : 'Ingresá tu correo para recibir el libro.', campo: 'fEmail' };
-  if(!nome) return { txt: 'Ingresá tu nombre y apellido.', campo: 'fNome' };
-  if(/[0-9]/.test(nome)) return { txt: 'El nombre no puede tener números. Ingresá tus datos reales, p. ej. María González.', campo: 'fNome' };
-  if(!nomeValido(nome)) return { txt: 'Ingresá tu nombre y apellido (al menos dos palabras), p. ej. María González.', campo: 'fNome' };
-  if(pg.metodo === 'transferencia' && getCuit() && !cuitValido(getCuit())) return { txt: 'Revisá el CUIT/CUIL: tiene que tener 11 números (o dejalo vacío).', campo: 'fCuit' };
+  if(!isValidEmail(email)) return { txt: email ? tx('emailErr') : tx('emailVazio'), campo: 'fEmail' };
+  if(!nome) return { txt: tx('nomeVazio'), campo: 'fNome' };
+  if(/[0-9]/.test(nome)) return { txt: tx('nomeNum'), campo: 'fNome' };
+  if(!nomeValido(nome)) return { txt: tx('nomeErr'), campo: 'fNome' };
+  if(pg.metodo === 'transferencia' && getCuit() && !cuitValido(getCuit())) return { txt: tx('cuitErr'), campo: 'fCuit' };
+  if(pg.metodo === 'nequi' && !celValido(getCel())) return { txt: tx('celErr'), campo: 'fCel' };
   return null;
 }
 function btnPagar(estado){
@@ -2179,33 +2283,49 @@ function btnPagar(estado){
   const b = document.getElementById('btnPagar'); if(!b) return;
   const preco = fmtMoeda(calcTotalCheckout());
   b.style.display = pg.metodo ? '' : 'none';
-  if(estado === 'carregando'){ b.disabled = true; b.innerHTML = SPIN('Cargando el pago…'); }
-  else if(estado === 'pagando'){ b.disabled = true; b.innerHTML = SPIN(pg.metodo === 'transferencia' ? 'Generando los datos…' : 'Procesando el pago…'); }
-  else { b.disabled = estado !== 'pronto'; b.textContent = (pg.metodo === 'transferencia' ? 'Generar datos para transferir · ' : 'Pagar · ') + preco; }
+  if(estado === 'carregando'){ b.disabled = true; b.innerHTML = SPIN(tx('carregando')); }
+  else if(estado === 'pagando'){ b.disabled = true; b.innerHTML = SPIN(ehXPag(pg.metodo) ? tx('gerando') : tx('processando')); }
+  else { b.disabled = estado !== 'pronto'; b.textContent = (METODOS[pg.metodo]?.btn || 'Pagar') + ' · ' + preco; }
+}
+
+// Monta a lista de métodos do país (só os ligados no servidor)
+function pintarMetodos(){
+  const ms = metodosLigados(), chave = ms.join(',');
+  if(pg.metodosPintados === chave) return;
+  pg.metodosPintados = chave;
+  const box = document.getElementById('pgMetodos');
+  box.innerHTML = '';
+  ms.forEach(m => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'pg-metodo'; b.id = 'm-' + m; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', 'false');
+    b.innerHTML = '<span class="pg-radio"></span><span class="pg-metodo-txt"><strong></strong><small></small></span>';
+    b.querySelector('strong').textContent = METODOS[m].titulo;
+    b.querySelector('small').textContent = METODOS[m].sub;
+    b.onclick = () => escolherMetodo(m);
+    box.appendChild(b);
+  });
 }
 
 function escolherMetodo(m){
   if(!metodoLigado(m)) return;
   pg.metodo = m;
   hideErroCheckout();
-  document.getElementById('mTransf').classList.toggle('sel', m === 'transferencia');
-  document.getElementById('mCartao').classList.toggle('sel', m === 'cartao');
-  document.getElementById('mTransf').setAttribute('aria-checked', m === 'transferencia');
-  document.getElementById('mCartao').setAttribute('aria-checked', m === 'cartao');
+  metodosLigados().forEach(x => { const b = document.getElementById('m-' + x); if(b){ b.classList.toggle('sel', x === m); b.setAttribute('aria-checked', x === m); } });
   document.getElementById('pgTransf').style.display = m === 'transferencia' ? 'block' : 'none';
+  document.getElementById('pgNequi').style.display = m === 'nequi' ? 'block' : 'none';
   document.getElementById('pgCartao').style.display = m === 'cartao' ? 'block' : 'none';
   if(m === 'cartao') montarCartao(); else btnPagar('pronto');
 }
 
-// Mostra só os métodos ligados no servidor; escolhe a transferência por padrão
+// Mostra os métodos ligados no servidor; escolhe o primeiro por padrão
 function atualizarPg(){
   if(step !== 'checkout') return;
-  const t = metodoLigado('transferencia'), c = metodoLigado('cartao');
-  document.getElementById('mTransf').style.display = t ? '' : 'none';
-  document.getElementById('mCartao').style.display = c ? '' : 'none';
-  if(!t && !c){ avisoPg(srvCfg.metodos ? 'El pago no está disponible en este momento. Intentá de nuevo en unos minutos.' : 'Cargando…'); btnPagar('bloqueado'); return; }
+  pintarMetodos();
+  const ms = metodosLigados();
+  if(!ms.length){ avisoPg(srvCfg.metodos ? tx('indisponivel') : 'Cargando…'); btnPagar('bloqueado'); return; }
   avisoPg('');
-  if(!pg.metodo || !metodoLigado(pg.metodo)) return escolherMetodo(t ? 'transferencia' : 'cartao');
+  if(!metodoLigado('cartao')) document.getElementById('pgSeguro').textContent = 'Pago seguro y cifrado, procesado por XPag.';
+  if(!pg.metodo || !metodoLigado(pg.metodo)) return escolherMetodo(ms[0]);
   if(pg.elements) try{ pg.elements.update({ amount: centavos(calcTotalCheckout()) }); }catch(_){}
   if(pg.estado !== 'pagando' && pg.estado !== 'carregando') btnPagar(pg.metodo === 'cartao' && !pg.peOk ? 'bloqueado' : 'pronto');
 }
@@ -2218,7 +2338,7 @@ function carregarStripeJs(){
   _stripeJs = new Promise((res, rej)=>{
     const s = document.createElement('script');
     s.src = 'https://js.stripe.com/v3/'; s.onload = res;
-    s.onerror = ()=>{ _stripeJs = null; rej(new Error('No se pudo cargar el pago con tarjeta. Revisá tu conexión e intentá de nuevo.')); };
+    s.onerror = ()=>{ _stripeJs = null; rej(new Error(tx('cartaoNaoCarregou'))); };
     document.head.appendChild(s);
   });
   return _stripeJs;
@@ -2233,12 +2353,12 @@ async function montarCartao(){
     pg.stripe = pg.stripe || window.Stripe(srvCfg.stripe.pk, { locale: 'es-419' });
     // "deferred intent": o formulário abre já; o PaymentIntent (valor calculado no servidor) só é criado ao pagar
     pg.elements = pg.stripe.elements({
-      mode: 'payment', amount: centavos(calcTotalCheckout()), currency: 'ars', paymentMethodTypes: ['card'],
+      mode: 'payment', amount: centavos(calcTotalCheckout()), currency: String(srvCfg.moeda || 'ARS').toLowerCase(), paymentMethodTypes: ['card'],
       appearance: { theme: 'stripe', variables: { colorPrimary: '#28b463', borderRadius: '6px', fontFamily: 'system-ui, -apple-system, sans-serif' } },
     });
     pg.pe = pg.elements.create('payment', { fields: { billingDetails: { name: 'never', email: 'never' } }, layout: 'tabs' });
     pg.pe.on('ready', ()=>{ pg.peOk = true; document.getElementById('pgLoading').style.display = 'none'; if(pg.metodo === 'cartao' && pg.estado !== 'pagando') btnPagar('pronto'); });
-    pg.pe.on('loaderror', (e)=>{ reportarFalha('stripe_js', { erroMensagem: e?.error?.message }); document.getElementById('pgLoading').style.display = 'none'; btnPagar('bloqueado'); avisoPg('No se pudo cargar el pago con tarjeta. Probá con transferencia o intentá en unos minutos.', true); });
+    pg.pe.on('loaderror', (e)=>{ reportarFalha('stripe_js', { erroMensagem: e?.error?.message }); document.getElementById('pgLoading').style.display = 'none'; btnPagar('bloqueado'); avisoPg(tx('cartaoNaoCarregou'), true); });
     pg.pe.mount('#stripePg');
   }catch(err){
     document.getElementById('pgLoading').style.display = 'none';
@@ -2256,16 +2376,18 @@ async function iniciarCobranca(tentativa){
   quizData.addon_cartinha_noel = obCartinha ? 'Sim' : 'Não';
   const r = await fetch('/pagamento/iniciar', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ intentId: pg.intencao.id, metodo: pg.metodo, email: getCheckoutEmail(), nome: getCheckoutNome(), documento: pg.metodo === 'transferencia' ? getCuit() : '',
+    body: JSON.stringify({ intentId: pg.intencao.id, metodo: pg.metodo, email: getCheckoutEmail(), nome: getCheckoutNome(),
+      documento: pg.metodo === 'transferencia' ? getCuit() : '', celular: pg.metodo === 'nequi' ? getCel() : '',
       quizData, utms: getUTMsFresh(), eventId: SESSION_EID, fbp: getFbp(), fbc: getFbc(),
       obExtras, obCartinha, addon_colorir: addons.colorir, addon_expressa: addons.expressa }),
-  }).catch(()=>{ throw new Error('Sin conexión a internet. Revisá tu red e intentá de nuevo.'); });
+  }).catch(()=>{ throw new Error(tx('semRede')); });
   const d = await r.json().catch(()=>({}));
   if(d.code === 'INTENCAO_ALTERADA' && !tentativa){ pg.intencao = null; return iniciarCobranca(1); }
   if(d.code === 'EMAIL_INVALIDO') marcarCampo('fEmail', true);
   if(d.code === 'NOME_INVALIDO') marcarCampo('fNome', true);
   if(d.code === 'CUIT_INVALIDO') marcarCampo('fCuit', true);
-  if(!r.ok || !d.reference) throw new Error(d.erro || 'El pago no está disponible en este momento. Intentá de nuevo en unos minutos.');
+  if(d.code === 'CELULAR_INVALIDO') marcarCampo('fCel', true);
+  if(!r.ok || !d.reference) throw new Error(d.erro || tx('indisponivel'));
   return d;
 }
 
@@ -2278,14 +2400,15 @@ async function pagar(){
     marcarCampo(m.campo, true); showErroCheckout(m.txt); document.getElementById(m.campo)?.focus(); return;
   }
   const email = getCheckoutEmail();
-  if(pg.metodo === 'transferencia'){
+  if(ehXPag(pg.metodo)){
     btnPagar('pagando');
     try{
       const d = await iniciarCobranca();
       pedidoId = d.reference;
-      ssSet('sh_pg', { ref: d.reference, metodo: 'transferencia', email, total: d.total, instrucao: d.instrucao || null, em: Date.now() });
-      mostrarTransferencia(d.total, d.instrucao);
-      startPolling(d.reference, email, 4000, 60 * 60e3);
+      ssSet('sh_pg', { ref: d.reference, metodo: pg.metodo, email, total: d.total, instrucao: d.instrucao || null, em: Date.now() });
+      mostrarInstrucao(pg.metodo, d.total, d.instrucao, Date.now());
+      // AR: a transferência pode demorar; CO: Nequi/Bre-B vencem em minutos
+      startPolling(d.reference, email, pg.metodo === 'transferencia' ? 4000 : 3000, 60 * 60e3);
     }catch(err){ showErroCheckout(err.message); }
     finally{ if(pg.estado === 'pagando') btnPagar('pronto'); }
     return;
@@ -2295,7 +2418,7 @@ async function pagar(){
   btnPagar('pagando');
   try{
     const { error: errForm } = await pg.elements.submit(); // valida os campos do cartão antes de criar a cobrança
-    if(errForm){ btnPagar('pronto'); showErroCheckout(errForm.message || 'Revisá los datos de la tarjeta.'); return; }
+    if(errForm){ btnPagar('pronto'); showErroCheckout(errForm.message || tx('cartaoRevisar')); return; }
     const d = await iniciarCobranca();
     pedidoId = d.reference;
     ssSet('sh_pg', { ref: d.reference, metodo: 'cartao', email, total: d.total, em: Date.now() });
@@ -2310,7 +2433,7 @@ async function pagar(){
       // recusa ou dado errado: o mesmo PaymentIntent aceita outra tentativa no mesmo formulário
       reportarFalha('pagamento_falhou', { checkout: d.reference, erroCodigo: error.decline_code || error.code, erroMensagem: error.message });
       btnPagar('pronto');
-      showErroCheckout((error.message || 'El pago no se completó.') + ' No se te cobró nada: podés intentar de nuevo o pagar por transferencia.');
+      showErroCheckout((error.message || tx('cartaoNaoConcluido')) + tx('cartaoRecusado'));
       return;
     }
     if(paymentIntent && (paymentIntent.status === 'succeeded' || paymentIntent.status === 'processing')){
@@ -2318,57 +2441,99 @@ async function pagar(){
       startPolling(d.reference, email, 2500, 10 * 60e3);
     } else {
       btnPagar('pronto');
-      showErroCheckout('El pago no se completó. No se te cobró nada: podés intentar de nuevo.');
+      showErroCheckout(tx('cartaoNaoConcluido'));
     }
   }catch(err){
     btnPagar('pronto'); showErroCheckout(err.message);
   }
 }
 
-// ── Transferência: mostra o CVU/alias (ou o link da XPag) ──
-function mostrarTransferencia(total, instr){
-  document.getElementById('paymentMethodCard').style.display = 'none';
-  document.getElementById('esperaDisplay').style.display = 'none';
-  document.getElementById('transfFalhou').style.display = 'none';
-  document.getElementById('transfAguarda').style.display = 'flex';
+// ── Pagamento gerado na XPag: mostra CVU / notificação Nequi / llave Bre-B + QR ──
+const mostra = (id, sim, disp) => { const e = document.getElementById(id); if(e) e.style.display = sim ? (disp || 'block') : 'none'; };
+function mostrarInstrucao(metodo, total, instr, criadoEm){
+  pg.resMetodo = metodo; pg.resCriado = criadoEm || Date.now();
+  mostra('paymentMethodCard', false); mostra('esperaDisplay', false); mostra('transfFalhou', false);
+  mostra('transfAguarda', true, 'flex');
   document.getElementById('transfTotal').textContent = fmtMoeda(total);
-  document.getElementById('transfMonto').textContent = String(Math.round(Number(total) * 100) % 100 ? Number(total).toFixed(2).replace('.', ',') : Math.round(Number(total)));
-  document.getElementById('transfTrocar').style.display = metodoLigado('cartao') ? '' : 'none';
-  document.getElementById('transfDisplay').style.display = 'block';
+  document.getElementById('transfMonto').textContent = String(Number(total) % 1 ? Number(total).toFixed(2).replace('.', ',') : Math.round(Number(total)));
+  document.getElementById('resAguardaTxt').textContent = tx('aguarda');
+  mostra('transfTrocar', metodosLigados().length > 1);
+  mostra('transfDisplay', true);
   pintarInstrucao(instr);
   document.getElementById('transfDisplay').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 function pintarInstrucao(instr){
-  const tem = instr && (instr.cvu || instr.alias || instr.checkoutUrl);
+  const m = METODOS[pg.resMetodo] || METODOS.transferencia;
+  const tem = instr && (instr.push || instr.cvu || instr.alias || instr.chave || instr.qr || instr.qrImg || instr.checkoutUrl);
+  const qrNequi = pg.resMetodo === 'nequi' && instr && !instr.push && (instr.qr || instr.qrImg);
+  document.getElementById('resTitulo').textContent = qrNequi ? m.qrTitulo : m.resTitulo;
+  document.getElementById('resSub').textContent = qrNequi ? m.qrSub : m.resSub;
+  document.getElementById('resPassos').innerHTML = (qrNequi ? m.qrPassos : m.passos || []).map((p, i) =>
+    `<div class="kw-pix-step"><div class="kw-pix-step-num">${i + 1}</div><div class="kw-pix-step-txt">${p}</div></div>`).join('');
   clearTimeout(pg.timerInstr);
-  document.getElementById('transfPreparando').style.display = tem ? 'none' : 'flex';
-  document.getElementById('transfDados').style.display = instr && (instr.cvu || instr.alias) ? 'block' : 'none';
+  mostra('transfPreparando', !tem, 'flex');
   if(!tem){
-    // o CVU chega em ~2 s; se não chegar em 40 s, oferece tentar de novo
+    // a instrução chega em ~2 s; se não chegar em 40 s, oferece tentar de novo
     pg.timerInstr = setTimeout(()=>{
       if(document.getElementById('transfPreparando').style.display === 'none') return;
-      document.getElementById('transfPreparando').style.display = 'none';
-      document.getElementById('transfAguarda').style.display = 'none';
-      document.getElementById('transfFalhouTxt').textContent = 'No pudimos generar los datos para transferir. No se te cobró nada: intentá de nuevo.';
-      document.getElementById('transfFalhou').style.display = 'block';
-      pararPedido();
+      mostra('transfPreparando', false); mostra('transfAguarda', false);
+      document.getElementById('transfFalhouTxt').textContent = tx('semInstrucao');
+      mostra('transfFalhou', true); pararPedido();
     }, 40000);
+    ['resPush', 'resQr', 'transfDados', 'transfLink', 'resExpira'].forEach(id => mostra(id, false));
     return;
   }
-  document.getElementById('transfCvuWrap').style.display = instr.cvu ? '' : 'none';
-  document.getElementById('transfCvu').textContent = instr.cvu || '';
-  document.getElementById('transfAliasWrap').style.display = instr.alias ? '' : 'none';
-  document.getElementById('transfAlias').textContent = instr.alias || '';
+  // Nequi: notificação no app
+  mostra('resPush', !!instr.push, 'flex');
+  if(instr.push) document.getElementById('resPushTxt').innerHTML = `Enviamos la solicitud al Nequi <strong>${String(instr.celular || '').replace(/[<>&]/g, '')}</strong>. Ábrela en la app y acepta el pago.`;
+  // QR (Bre-B no computador; Nequi quando o número não tem Nequi)
+  const qrBox = document.getElementById('resQrBox');
+  const querQr = !!(instr.qr || instr.qrImg) && pg.resMetodo !== 'transferencia';
+  mostra('resQr', querQr);
+  if(querQr){
+    qrBox.innerHTML = '';
+    if(instr.qr) desenharQr(qrBox, instr.qr, instr.qrImg);
+    else if(/^https:\/\//.test(instr.qrImg)){ const img = new Image(); img.alt = 'QR'; img.src = instr.qrImg; qrBox.appendChild(img); }
+    document.getElementById('resQrNota').textContent = pg.resMetodo === 'breb' ? '¿Estás en el computador? Escanea este QR con la app de tu banco.' : '';
+  }
+  // dados para copiar
+  const dados = instr.cvu || instr.alias || instr.chave;
+  mostra('transfDados', !!dados);
+  mostra('transfCvuWrap', !!instr.cvu); document.getElementById('transfCvu').textContent = instr.cvu || '';
+  mostra('transfAliasWrap', !!instr.alias); document.getElementById('transfAlias').textContent = instr.alias || '';
+  mostra('transfChaveWrap', !!instr.chave); document.getElementById('transfChave').textContent = instr.chave || '';
   document.getElementById('transfTitular').textContent = [instr.titular && 'Titular: ' + instr.titular, instr.banco].filter(Boolean).join(' · ');
   const link = document.getElementById('transfLink');
-  if(instr.checkoutUrl && /^https:\/\//.test(instr.checkoutUrl) && !instr.cvu){ link.href = instr.checkoutUrl; link.style.display = 'flex'; } else link.style.display = 'none';
+  const soLink = instr.checkoutUrl && /^https:\/\//.test(instr.checkoutUrl) && !dados && !instr.push && !querQr;
+  if(soLink) link.href = instr.checkoutUrl;
+  mostra('transfLink', soLink, 'flex');
+  // validade (Nequi 45 min, Bre-B 15 min)
+  clearInterval(pg.timerExpira); mostra('resExpira', false);
+  if(instr.expiraMin){
+    const fim = pg.resCriado + instr.expiraMin * 60e3;
+    const tick = ()=>{
+      const s = Math.max(0, Math.round((fim - Date.now()) / 1000));
+      const el = document.getElementById('resExpira');
+      el.textContent = s ? tx('vence') + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') : tx('venceuJa');
+      el.classList.toggle('fim', !s);
+      if(!s){ clearInterval(pg.timerExpira); setTimeout(()=>{ if(pollingInt && document.getElementById('transfDisplay').style.display === 'block') mostrarFalha(); }, 20000); }
+    };
+    mostra('resExpira', true); tick(); pg.timerExpira = setInterval(tick, 1000);
+  }
   const salvo = ssGet('sh_pg'); if(salvo && salvo.ref === pedidoId && !salvo.instrucao) ssSet('sh_pg', { ...salvo, instrucao: instr });
+}
+// QR desenhado no próprio navegador a partir do código EMV (sem mandar o código a terceiros)
+let _qrLib = null;
+function desenharQr(box, texto, imgReserva){
+  const fallback = ()=>{ if(/^https:\/\//.test(imgReserva || '')){ box.innerHTML = ''; const img = new Image(); img.alt = 'QR'; img.src = imgReserva; box.appendChild(img); } };
+  _qrLib = _qrLib || new Promise((res, rej)=>{ if(window.QRCode) return res(); const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js'; s.onload = res; s.onerror = ()=>{ _qrLib = null; rej(); }; document.head.appendChild(s); });
+  _qrLib.then(()=>{ box.innerHTML = ''; new window.QRCode(box, { text: texto, width: 152, height: 152, correctLevel: window.QRCode.CorrectLevel.M }); }).catch(fallback);
 }
 function copiarDado(id, btn){
   const txt = document.getElementById(id).textContent.trim();
-  const ok = ()=>{ const o = btn.textContent; btn.textContent = '¡Copiado!'; setTimeout(()=>{ btn.textContent = o; }, 1800); };
+  const ok = ()=>{ btn.textContent = tx('copiado'); setTimeout(()=>{ btn.textContent = tx('copiar'); }, 1800); };
   if(navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(txt).then(ok, ()=>{});
-  else { const t = document.createElement('textarea'); t.value = txt; document.body.appendChild(t); t.select(); try{ document.execCommand('copy'); ok(); }catch(_){} t.remove(); }
+  else { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); try{ document.execCommand('copy'); ok(); }catch(_){} ta.remove(); }
 }
 
 // Compra (Meta + TikTok) quando o pagamento é CONFIRMADO, uma vez por pedido.
@@ -2376,61 +2541,60 @@ function copiarDado(id, btn){
 function dispararCompra(d, email){
   if(window._compras && window._compras[d.id]) return;
   (window._compras ||= {})[d.id] = 1;
-  window.fbq && fbq('track','Purchase',{value:d.total,currency:'ARS',content_name:'Tu Historia'},{eventID:'purchase_'+d.id});
+  const moeda = srvCfg.moeda || 'ARS';
+  window.fbq && fbq('track','Purchase',{value:d.total,currency:moeda,content_name:'Tu Historia'},{eventID:'purchase_'+d.id});
   window.clarity && clarity('event','pagamento_pago');
   if(window.ttq && srvCfg.tiktokPixelId){
     if(email) ttq.identify({ email: email.trim().toLowerCase() });
-    ttq.track('CompletePayment',{ value:d.total, currency:'ARS', content_type:'product', contents:[{ content_id:'tu-historia', content_name:'Tu Historia', quantity:1, price:d.total }] },{ event_id:'purchase_'+d.id });
+    ttq.track('CompletePayment',{ value:d.total, currency:moeda, content_type:'product', contents:[{ content_id:'tu-historia', content_name:'Tu Historia', quantity:1, price:d.total }] },{ event_id:'purchase_'+d.id });
   }
 }
 
 // ao sair do campo, se o dado estiver errado, o campo fica vermelho
-['fEmail', 'fNome', 'fCuit'].forEach(id => document.getElementById(id)?.addEventListener('blur', ()=>{ const m = motivoDados(); if(m && m.campo === id && document.getElementById(id).value) marcarCampo(id, true); }));
-['fEmail', 'fNome', 'fCuit'].forEach(id => document.getElementById(id)?.addEventListener('input', ()=>{ marcarCampo(id, false); hideErroCheckout(); }));
+['fEmail', 'fNome', 'fCuit', 'fCel'].forEach(id => document.getElementById(id)?.addEventListener('blur', ()=>{ const m = motivoDados(); if(m && m.campo === id && document.getElementById(id).value) marcarCampo(id, true); }));
+['fEmail', 'fNome', 'fCuit', 'fCel'].forEach(id => document.getElementById(id)?.addEventListener('input', ()=>{ marcarCampo(id, false); hideErroCheckout(); }));
 
 function mostrarAguardando(total){
   document.getElementById('esperaTotal').textContent = fmtMoeda(total);
-  document.getElementById('esperaAguarda').style.display = 'block';
-  document.getElementById('esperaFalhou').style.display = 'none';
-  document.getElementById('paymentMethodCard').style.display = 'none';
-  document.getElementById('transfDisplay').style.display = 'none';
-  document.getElementById('esperaDisplay').style.display = 'block';
+  mostra('esperaAguarda', true); mostra('esperaFalhou', false);
+  mostra('paymentMethodCard', false); mostra('transfDisplay', false); mostra('esperaDisplay', true);
   document.getElementById('esperaDisplay').scrollIntoView({behavior:'smooth',block:'start'});
 }
 function mostrarFalha(){
-  pararPedido();
+  pararPedido(); clearInterval(pg.timerExpira);
   pg.intencao = null;
   ssDel('sh_pg');
   if(document.getElementById('transfDisplay').style.display === 'block'){
-    document.getElementById('transfAguarda').style.display = 'none';
-    document.getElementById('transfFalhouTxt').textContent = 'La transferencia venció o no se acreditó. Si ya transferiste, escribinos con el comprobante; si no, generá nuevos datos.';
-    document.getElementById('transfFalhou').style.display = 'block';
+    mostra('transfAguarda', false);
+    document.getElementById('transfFalhouTxt').textContent = tx('venceu');
+    mostra('transfFalhou', true);
     return;
   }
-  document.getElementById('esperaAguarda').style.display = 'none';
-  document.getElementById('esperaFalhouTxt').textContent = 'El pago no se confirmó. No se te cobró nada: intentá de nuevo.';
-  document.getElementById('esperaFalhou').style.display = 'block';
+  mostra('esperaAguarda', false);
+  document.getElementById('esperaFalhouTxt').textContent = tx('cartaoFalhou');
+  mostra('esperaFalhou', true);
 }
 function pararPedido(){ if(pollingInt){ clearInterval(pollingInt); pollingInt = null; } }
 function voltarAoPagamento(){
-  pararPedido(); clearTimeout(pg.timerInstr);
-  document.getElementById('esperaDisplay').style.display = 'none';
-  document.getElementById('transfDisplay').style.display = 'none';
-  document.getElementById('paymentMethodCard').style.display = 'block';
+  pararPedido(); clearTimeout(pg.timerInstr); clearInterval(pg.timerExpira);
+  mostra('esperaDisplay', false); mostra('transfDisplay', false); mostra('paymentMethodCard', true);
 }
-function tentarDeNovo(){
-  const eraTransf = document.getElementById('transfDisplay').style.display === 'block';
+// trocar = o cliente quer outro método: no AR vai direto para o cartão; na CO volta à lista
+function tentarDeNovo(trocar){
+  const anterior = pg.resMetodo;
   voltarAoPagamento(); pg.intencao = null; pedidoId = null; ssDel('sh_pg');
-  if(eraTransf && metodoLigado('cartao')) escolherMetodo('cartao'); else atualizarPg();
+  if(trocar && PAIS === 'AR' && metodoLigado('cartao')) escolherMetodo('cartao');
+  else if(trocar){ const outro = metodosLigados().find(x => x !== anterior); if(outro) escolherMetodo(outro); else atualizarPg(); }
+  else atualizarPg();
   document.getElementById('paymentMethodCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function irParaAprovado(email, total){
-  pararPedido();
+  pararPedido(); clearInterval(pg.timerExpira);
   const salvo = ssGet('sh_pg');
   if(pedidoId) dispararCompra({ id: pedidoId, total: total || (salvo && salvo.ref === pedidoId ? salvo.total : calcTotalCheckout()) }, email);
   ssDel('sh_pg');
-  document.getElementById('okEmail').textContent = email || 'el correo que ingresaste';
+  document.getElementById('okEmail').textContent = email || tx('okEmail');
   goTo('aprovado');
 }
 
@@ -2452,7 +2616,7 @@ function startPolling(id, email, intervaloMs, limiteMs){
   pollingInt = setInterval(consultar, intervaloMs || 3000);
   setTimeout(consultar, 1500);
 }
-// ao voltar da app do banco, confere logo
+// ao voltar do app do banco / Nequi, confere logo
 document.addEventListener('visibilitychange', ()=>{
   if(document.hidden || !pollingInt || !pedidoId) return;
   fetch('/status/' + encodeURIComponent(pedidoId), { cache: 'no-store' }).then(r => r.json()).then(d => {
@@ -2462,7 +2626,7 @@ document.addEventListener('visibilitychange', ()=>{
 });
 
 // Volta de uma confirmação fora da página (3D Secure com redirecionamento): ?retorno=cartao&ref=…
-// ou recarregou a página no meio de uma transferência (comum no celular ao voltar da app do banco)
+// ou recarregou a página no meio de um pagamento XPag (comum no celular ao voltar do app do banco)
 function retomarPagamento(){
   const q = new URLSearchParams(location.search);
   const salvo = ssGet('sh_pg') || {};
@@ -2477,12 +2641,12 @@ function retomarPagamento(){
     startPolling(ref, salvo.ref === ref ? salvo.email : '', 2500, 10 * 60e3);
     return;
   }
-  if(salvo.metodo === 'transferencia' && salvo.ref && Date.now() - (salvo.em || 0) < 24 * 3600e3){
+  if(ehXPag(salvo.metodo) && salvo.ref && Date.now() - (salvo.em || 0) < 24 * 3600e3){
     pedidoId = salvo.ref;
     pollingInt = pollingInt || -1;
     goTo('checkout');
     pollingInt = null;
-    mostrarTransferencia(salvo.total, salvo.instrucao);
+    mostrarInstrucao(salvo.metodo, salvo.total, salvo.instrucao, salvo.em);
     startPolling(salvo.ref, salvo.email, 4000, 60 * 60e3);
   }
 }
@@ -2519,17 +2683,14 @@ window.goTo = function(s){
     if(emailQuiz && fe && !fe.value) fe.value = emailQuiz;
 
     // Pagamento em curso continua visível se a pessoa voltar ao checkout
-    if(!pollingInt){
-      document.getElementById('paymentMethodCard').style.display = 'block';
-      document.getElementById('esperaDisplay').style.display = 'none';
-      document.getElementById('transfDisplay').style.display = 'none';
-    }
+    if(!pollingInt){ mostra('paymentMethodCard', true); mostra('esperaDisplay', false); mostra('transfDisplay', false); }
     if(metodoLigado('cartao')) carregarStripeJs().catch(()=>{}); // adianta o script do cartão
     syncCheckoutReceipt(); // também mostra os métodos de pagamento
     if(!window._icFired){
       window._icFired = true;
-      window.fbq && fbq('track','InitiateCheckout',{value:calcTotalCheckout(),currency:'ARS',num_items:1},{eventID:'ic_'+SESSION_EID});
-      if(window.ttq && srvCfg.tiktokPixelId) ttq.track('InitiateCheckout',{ value:calcTotalCheckout(), currency:'ARS', content_type:'product', contents:[{ content_id:'tu-historia', content_name:'Tu Historia', quantity:1 }] },{ event_id:'ic_'+SESSION_EID });
+      const moeda = srvCfg.moeda || 'ARS';
+      window.fbq && fbq('track','InitiateCheckout',{value:calcTotalCheckout(),currency:moeda,num_items:1},{eventID:'ic_'+SESSION_EID});
+      if(window.ttq && srvCfg.tiktokPixelId) ttq.track('InitiateCheckout',{ value:calcTotalCheckout(), currency:moeda, content_type:'product', contents:[{ content_id:'tu-historia', content_name:'Tu Historia', quantity:1 }] },{ event_id:'ic_'+SESSION_EID });
     }
     return;
   }
@@ -2544,7 +2705,14 @@ window.goTo = function(s){
   _goToOrig(s);
 };
 
-// ── INIT SERVIDOR: preços, order bumps, métodos ───────────────────────
+// ── INIT SERVIDOR: país, preços, order bumps, métodos ───────────────────────
+function aplicarPais(){
+  PAIS = srvCfg.pais === 'CO' ? 'CO' : 'AR';
+  MOEDA_FMT.locale = PAIS === 'CO' ? 'es-CO' : 'es-AR';
+  MOEDA_FMT.moeda = srvCfg.moeda || (PAIS === 'CO' ? 'COP' : 'ARS');
+  document.documentElement.lang = MOEDA_FMT.locale;
+  document.querySelectorAll('[data-t]').forEach(el => { const v = tx(el.dataset.t); if(v) el.textContent = v; });
+}
 function aplicarPrecos(){
   const set = (id, v) => { const el = document.getElementById(id); if(el) el.textContent = fmtMoeda(v); };
   set('prColorir', PRICES.colorir);   set('prColorirOld', PRICES.colorirOriginal);
@@ -2558,6 +2726,7 @@ function aplicarPrecos(){
   try{
     const r = await fetch('/config', { cache: 'no-store' });
     srvCfg = await r.json();
+    aplicarPais();
     if(srvCfg.precos) Object.assign(PRICES, srvCfg.precos);
     if(srvCfg.orderBump?.preco) OB_PRECO = srvCfg.orderBump.preco;
     const ob3 = srvCfg.orderBumpCartinha;
