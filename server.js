@@ -741,7 +741,7 @@ async function diagnostico() {
   const tarefas = [];
   if (TEM_XPAG) tarefas.push(xpag.consultar({ external_id: 'diagnostico-painel' }).then(() => {}, e => {
     // "não encontrado" = credenciais aceites (só não existe essa cobrança)
-    if (e.http === 404 || /not_found|deposit_not_found|missing_reference/.test(e.code || '')) return;
+    if (e.http === 404 || /not_found|missing_reference/.test(e.code || '')) return; // inclui transaction_not_found (HTTP 200, ok:false)
     xp.erro = [e.http && 'HTTP ' + e.http, e.code, e.message].filter(Boolean).join(' · ');
   }));
   if (STRIPE_SK) tarefas.push(stripe.conta().then(() => { st.conta = /^rk_/.test(STRIPE_SK) ? 'chave restrita' : 'chave secreta'; },
