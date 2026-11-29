@@ -579,7 +579,7 @@ app.post('/pagamento/iniciar', async (req, res) => {
         let instrucao = instrucaoPagamento(r);
         const usado = String(r.method || METODO_XPAG[metodo]).toUpperCase();
         // NEQUI_PUSH: não há QR, o pedido vai para a app do celular. Se o número não for Nequi, a XPag cai para NEQUI_QR.
-        if (metodo === 'nequi' && usado === 'NEQUI_PUSH') instrucao = { push: true, celular: '•••• ' + celular.slice(-4), expiraMin: instrucao?.expiraMin || 45 };
+        if (metodo === 'nequi' && usado === 'NEQUI_PUSH') instrucao = { push: true, celular: '•••• ' + celular.slice(-4), expiraMin: instrucao?.expiraMin || 45, ...(instrucao?.titular ? { titular: instrucao.titular } : {}) };
         // o sandbox da XPag devolve um modelo genérico (sem CVU nem llave): dados de exemplo só para testar o fluxo
         if (r.sandbox && metodo === 'transferencia' && !instrucao?.cvu) instrucao = { cvu: '0000003100000000000001', alias: 'TU.HISTORIA.PRUEBA', titular: 'XPAG SANDBOX (prueba)', banco: 'Sandbox' };
         if (r.sandbox && metodo === 'breb' && !instrucao?.chave) instrucao = { ...(instrucao || {}), chave: '@TUHISTORIA' + reference.slice(-6).toUpperCase(), expiraMin: 15 };

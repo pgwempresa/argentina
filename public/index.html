@@ -1477,6 +1477,7 @@
                   <div class="pg-push-ico">📲</div>
                   <div id="resPushTxt"></div>
                 </div>
+                <div class="pg-titular" id="resTitular" style="display:none;text-align:center;margin:-4px 0 10px"></div>
                 <div id="transfDados" style="display:none">
                   <div id="transfCvuWrap" style="display:none">
                     <div class="kw-cc-label">CVU</div>
@@ -2485,6 +2486,7 @@ function pintarInstrucao(instr){
   }
   // Nequi: notificação no app
   mostra('resPush', !!instr.push, 'flex');
+  if(instr.push && instr.titular) document.getElementById('resTitular').textContent = `En Nequi la solicitud aparecerá a nombre de ${instr.titular}, nuestro procesador de pagos seguro.`;
   if(instr.push) document.getElementById('resPushTxt').innerHTML = `Enviamos la solicitud al Nequi <strong>${String(instr.celular || '').replace(/[<>&]/g, '')}</strong>. Ábrela en la app y acepta el pago.`;
   // QR (Bre-B no computador; Nequi quando o número não tem Nequi)
   const qrBox = document.getElementById('resQrBox');
@@ -2502,7 +2504,13 @@ function pintarInstrucao(instr){
   mostra('transfCvuWrap', !!instr.cvu); document.getElementById('transfCvu').textContent = instr.cvu || '';
   mostra('transfAliasWrap', !!instr.alias); document.getElementById('transfAlias').textContent = instr.alias || '';
   mostra('transfChaveWrap', !!instr.chave); document.getElementById('transfChave').textContent = instr.chave || '';
-  document.getElementById('transfTitular').textContent = [instr.titular && 'Titular: ' + instr.titular, instr.banco].filter(Boolean).join(' · ');
+  // CO (Nequi/Bre-B): o banco mostra o nome da conta da XPag (ex.: "Magen"), não "Tu Historia" —
+  // avisamos antes para o cliente não achar que é golpe e desistir
+  const avisoTitular = pg.resMetodo !== 'transferencia' && instr.titular
+    ? `En tu banco el pago aparecerá a nombre de ${instr.titular}, nuestro procesador de pagos seguro.`
+    : [instr.titular && 'Titular: ' + instr.titular, instr.banco].filter(Boolean).join(' · ');
+  document.getElementById('transfTitular').textContent = avisoTitular;
+  mostra('resTitular', pg.resMetodo !== 'transferencia' && !!instr.titular && !!instr.push);
   const link = document.getElementById('transfLink');
   const soLink = instr.checkoutUrl && /^https:\/\//.test(instr.checkoutUrl) && !dados && !instr.push && !querQr;
   if(soLink) link.href = instr.checkoutUrl;
