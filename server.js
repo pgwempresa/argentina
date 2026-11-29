@@ -19,6 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { criarXPag, XPAG_SANDBOX, validarAssinaturaXPag, mapearEstadoXPag, instrucaoPagamento, cuitValido, celularCO } from './xpag.js';
 import { criarStripe, validarWebhookStripe, mapearEstadoStripe } from './stripe.js';
+import { vendaUtmify, enviarUtmify } from './utmify.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const env = process.env;
@@ -49,6 +50,7 @@ const METODO_XPAG   = { transferencia: 'BANK_TRANSFER', nequi: 'NEQUI_PUSH', bre
 const ehXPag        = m => !!METODO_XPAG[m];
 const PIXEL_ID      = env.META_PIXEL_ID || '1684787799768459';  // Meta (tulibrito.tech)
 const META_TOKEN    = env.META_TOKEN || '';      // token da API de Conversões (opcional)
+const UTMIFY_TOKEN  = env.UTMIFY_TOKEN || '';    // UTMify: credencial de API (Integrações → Webhooks → Credenciais de API)
 const ADMIN_SENHA   = env.ADMIN_SENHA || '';     // senha do /admin
 // Upstash ligado pela Vercel: KV_REST_API_URL/TOKEN, com ou sem prefixo (ex.: STORAGE_KV_REST_API_URL)
 const KV_PREFIXO    = Object.keys(env).find(k => k.endsWith('KV_REST_API_URL') && env[k])?.slice(0, -'KV_REST_API_URL'.length);
@@ -274,13 +276,13 @@ async function registrarStatus(pedido, status, origem, req) {
       const p = await store.marcarPago(pedido.id);
       if (p) {
         log('[pago]', p.id);
-        await Promise.all([registrarLog('sucesso', 'pagamento_confirmado', { ...resumoPedido(p), metodo: p.metodo, origem }), enviarCompra(p, req)]);
+        await Promise.all([registrarLog('sucesso', 'pagamento_confirmado', { ...resumoPedido(p), metodo: p.metodo, origem }), vendaGerada(p, req, origem)]);
       }
     } else if (status === 'expired' || status === 'rejected') {
       const p = await store.encerrar(pedido.id, status);
       if (p) await registrarLog('aviso', status === 'expired' ? 'pagamento_expirado' : 'pagamento_recusado', { ...resumoPedido(p), metodo: p.metodo, origem, codigo: p.motivoFalha?.codigo, mensagem: p.motivoFalha?.mensagem });
     } else if (status === 'refunded') {
-      if (avisoUmaVez('estorno:' + pedido.id)) await registrarLog('aviso', 'pagamento_estornado', { ...resumoPedido(pedido), metodo: pedido.metodo, origem });
+      if (avisoUmaVez('estorno:' + pedido.id)) await Promise.all([registrarLog('aviso', 'pagamento_estornado', { ...resumoPedido(pedido), metodo: pedido.metodo, origem }), utmify(pedido, 'refunded')]);
     }
   } catch (e) { log('[pedidos] erro ao atualizar', pedido.id, e.message); }
 }
@@ -375,6 +377,51 @@ async function enviarCompra(pedido, req) {
   if (p.metaEnviado) return;
   p.metaEnviado = true;
   await comTimeout(Promise.all([metaPurchase(p, req), store.atualizar(p)]), 5000);
+}
+
+// ── UTMify ──
+// Itens do pedido (centavos da moeda local): a soma bate com pedido.amount
+function produtosDoPedido(p) {
+  const itens = [{ id: 'libro-personalizado', name: 'Libro personalizado', priceInCents: GR.base - (p.quizData?.has_discount === 'Sim' ? GR.discount : 0) }];
+  if (p.addon_colorir)  itens.push({ id: 'version-colorear', name: 'Versión para colorear', priceInCents: GR.colorir });
+  if (p.addon_expressa) itens.push({ id: 'entrega-expres', name: 'Entrega exprés', priceInCents: GR.expressa });
+  if (p.obExtras)       itens.push({ id: ORDER_BUMP.id, name: ORDER_BUMP.titulo, priceInCents: GR.extras });
+  if (p.obCartinha && ORDER_BUMP_CARTINHA.ativo) itens.push({ id: ORDER_BUMP_CARTINHA.id, name: ORDER_BUMP_CARTINHA.titulo, priceInCents: GR.cartinha });
+  const soma = itens.reduce((s, x) => s + x.priceInCents, 0);
+  if (soma !== p.amount) return [{ id: 'pedido-tu-historia', name: PRODUTO.nome, priceInCents: p.amount }];
+  return itens;
+}
+// Envia (ou atualiza) a venda na UTMify, uma vez por status. Nunca trava o checkout.
+async function utmify(pedido, status) {
+  if (!UTMIFY_TOKEN) return;
+  const p = (await store.get(pedido.id).catch(() => null)) || pedido;
+  if (p.utmifyStatus === status) return;
+  if (status === 'paid' && (p.utmifyStatus === 'refunded' || p.utmifyStatus === 'chargedback')) return;
+  const aprovadoEm = p.utmifyAprovadoEm || new Date().toISOString();
+  const r = await enviarUtmify(UTMIFY_TOKEN, vendaUtmify(p, { status, moeda: MOEDA, pais: PAIS, produtos: produtosDoPedido(p), aprovadoEm }));
+  if (r.ok) {
+    p.utmifyStatus = status; if (status === 'paid') p.utmifyAprovadoEm = aprovadoEm;
+    await store.atualizar(p).catch(() => {});
+    pedido.utmifyStatus = status;
+  } else if (avisoUmaVez('utmify:' + (r.http || r.motivo))) {
+    await registrarLog('aviso', 'utmify', { pedido: p.id, http: r.http, codigo: r.motivo, mensagem: corta(r.corpo, 300) });
+  }
+}
+
+// Regra do dono: VENDA GERADA = VENDA PAGA para o tráfego.
+// XPag: assim que a cobrança (Nequi / Bre-B / CVU) é gerada. Cartão: quando a Stripe aprova.
+// Purchase na Meta (Pixel + API de Conversões, mesmo eventID) e "paid" na UTMify — uma vez por pedido;
+// a confirmação do pagamento depois não conta de novo.
+async function vendaGerada(pedido, req, origem) {
+  const ja = (await store.get(pedido.id).catch(() => null)) || pedido;
+  const nova = !ja.metaEnviado || ja.utmifyStatus !== 'paid';
+  await comTimeout(enviarCompra(pedido, req), 6000);
+  await comTimeout(utmify(pedido, 'paid'), 9000);
+  if (nova && !ja.vendaGeradaLog) {
+    const p = (await store.get(pedido.id).catch(() => null)) || pedido;
+    p.vendaGeradaLog = true; await store.atualizar(p).catch(() => {});
+    await registrarLog('sucesso', 'venda_gerada', { ...resumoPedido(p), metodo: p.metodo, origem, mensagem: `Purchase na Meta${META_TOKEN ? ' (Pixel + API)' : ' (só Pixel)'}${UTMIFY_TOKEN ? (p.utmifyStatus === 'paid' ? ' · UTMify: paid' : ' · UTMify: falhou (ver Logs)') : ''}` });
+  }
 }
 
 // ─────────────────────────── App ───────────────────────────
@@ -619,6 +666,9 @@ app.post('/pagamento/iniciar', async (req, res) => {
       mensagem: `Servidor ${Date.now() - t0} ms (${ehXPag(metodo) ? 'XPag ' + (resposta.instrucao?.metodo || METODO_XPAG[metodo]) : 'Stripe'} ${ms} ms)${resposta.aguardando ? ' · instrução ainda a caminho' : ''}${metodo === 'nequi' && resposta.instrucao && !resposta.instrucao.push ? ' · número sem Nequi: caiu para QR' : ''}` }),
   ]), 5000);
   res.json(resposta);
+  // XPag: cobrança gerada = venda (Facebook + UTMify). Vai depois da resposta para o cliente não esperar.
+  // Cartão só conta quando a Stripe aprova (registrarStatus → approved).
+  if (ehXPag(metodo)) vendaGerada(pedido, req, 'gerado').catch(e => log('[venda gerada] erro', e.message));
 });
 
 // Falhas detetadas na própria página. Lista fechada de campos.
@@ -747,7 +797,7 @@ async function diagnostico() {
     e => { st.erro = [e.http && 'HTTP ' + e.http, e.code, e.message].filter(Boolean).join(' · '); }));
   if (STRIPE_SK && !/^pk_/.test(STRIPE_PK)) st.erro = 'Falta STRIPE_PUBLISHABLE_KEY (pk_…)';
   await comTimeout(Promise.all(tarefas), 6000);
-  return { xpag: xp, stripe: st, pais: PAIS, moeda: MOEDA };
+  return { xpag: xp, stripe: st, utmify: { chaves: !!UTMIFY_TOKEN }, meta: { pixel: PIXEL_ID, api: !!META_TOKEN }, pais: PAIS, moeda: MOEDA };
 }
 
 app.get('/api/admin/pedidos', exigeSessao, async (req, res) => {

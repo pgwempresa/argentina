@@ -2402,6 +2402,7 @@ async function pagar(){
       pedidoId = d.reference;
       ssSet('sh_pg', { ref: d.reference, metodo: pg.metodo, email, total: d.total, instrucao: d.instrucao || null, em: Date.now() });
       mostrarInstrucao(pg.metodo, d.total, d.instrucao, Date.now());
+      dispararCompra({ id: d.reference, total: d.total }, email); // venda gerada = compra (regra do dono)
       // AR: a transferência pode demorar; CO: Nequi/Bre-B vencem em minutos
       startPolling(d.reference, email, pg.metodo === 'transferencia' ? 4000 : 3000, 60 * 60e3);
     }catch(err){ showErroCheckout(err.message); }
@@ -2432,6 +2433,7 @@ async function pagar(){
       return;
     }
     if(paymentIntent && (paymentIntent.status === 'succeeded' || paymentIntent.status === 'processing')){
+      dispararCompra({ id: d.reference, total: d.total }, email); // cartão aprovado = compra
       mostrarAguardando(d.total);
       startPolling(d.reference, email, 2500, 10 * 60e3);
     } else {
@@ -2538,7 +2540,7 @@ function copiarDado(id, btn){
   else { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); try{ document.execCommand('copy'); ok(); }catch(_){} ta.remove(); }
 }
 
-// Compra (Meta) quando o pagamento é CONFIRMADO, uma vez por pedido.
+// Compra (Meta) quando a VENDA É GERADA (Nequi/Bre-B/CVU gerado ou cartão aprovado), uma vez por pedido.
 // O servidor envia a mesma compra pela API de Conversões com o mesmo eventID (a Meta conta uma vez).
 function dispararCompra(d, email){
   if(window._compras && window._compras[d.id]) return;

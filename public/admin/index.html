@@ -335,7 +335,7 @@ button{cursor:pointer}
   const UTM = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'src', 'sck'];
 
   const EVENTO = {
-    transferencia_gerada: 'CVU gerado (transferência)', pagamento_gerado: 'Pagamento gerado (XPag)', cartao_aberto: 'Pagamento com cartão iniciado',
+    transferencia_gerada: 'CVU gerado (transferência)', venda_gerada: 'Venda gerada (Facebook + UTMify)', utmify: 'Falha ao enviar para a UTMify', pagamento_gerado: 'Pagamento gerado (XPag)', cartao_aberto: 'Pagamento com cartão iniciado',
     cartao_recusado: 'Cartão recusado', pagamento_confirmado: 'Pagamento confirmado', pagamento_expirado: 'Pagamento expirado',
     pagamento_recusado: 'Pagamento recusado', pagamento_estornado: 'Pagamento estornado',
     email_invalido: 'E-mail inválido', nome_invalido: 'Nome e apelido inválidos', pagamento_falhou: 'Pagamento não concluído no formulário',
@@ -457,6 +457,8 @@ button{cursor:pointer}
     if (!s.chaves) { mal = true; partes.push(s.erro ? `Stripe: <code>${esc(s.erro)}</code>` : 'Stripe: chaves não configuradas — cadastre <code>STRIPE_SECRET_KEY</code> e <code>STRIPE_PUBLISHABLE_KEY</code>. Sem elas o cartão não aparece.'); }
     else if (s.erro) { mal = true; partes.push(`Stripe: a chave foi recusada — <code>${esc(s.erro)}</code>.`); }
     else partes.push(`Stripe ligada · <code>${esc(s.modo)}</code>${s.conta ? ' · ' + esc(s.conta) : ''} · webhook ${s.webhookAssinado ? 'com assinatura' : 'sem <code>STRIPE_WEBHOOK_SECRET</code> (confirmação por consulta)'}`);
+    if (g.meta) partes.push(`Meta Pixel <code>${esc(g.meta.pixel)}</code> · ${g.meta.api ? 'API de Conversões ligada' : 'sem <code>META_TOKEN</code> (só Pixel)'} · compra contada na <b>venda gerada</b>`);
+    if (g.utmify) partes.push(g.utmify.chaves ? 'UTMify ligada · venda gerada enviada como <code>paid</code>' : 'UTMify: sem <code>UTMIFY_TOKEN</code>');
     el.className = 'zen ' + (mal ? 'mal' : 'ok'); el.innerHTML = partes.join('<br>'); el.hidden = false;
   }
 

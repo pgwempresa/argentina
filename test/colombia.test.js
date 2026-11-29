@@ -9,6 +9,7 @@ import path from 'node:path';
 const XSECRET = 'xpag_secret_co';
 const xp = { pedidos: [], cobrancas: new Map(), semNequi: false };
 const sp = { pedidos: [] };
+const ut = [];
 const realFetch = globalThis.fetch;
 const json = (s, o) => new Response(JSON.stringify(o), { status: s, headers: { 'content-type': 'application/json' } });
 globalThis.fetch = async (url, opt = {}) => {
@@ -29,6 +30,14 @@ globalThis.fetch = async (url, opt = {}) => {
     const c = xp.cobrancas.get(new URL(url).searchParams.get('external_id')) || [...xp.cobrancas.values()][0];
     return json(200, { ok: true, type: 'cashin', status: c.status, amount: c.amount, currency: 'COP', external_id: c.external_id });
   }
+  if (url.startsWith('https://api.utmify.com.br/')) {
+    assert.equal(opt.headers['x-api-token'], 'utmify_teste');
+    ut.push(JSON.parse(opt.body));
+    return json(200, { OK: true, data: {}, result: 'SUCCESS' });
+  }
+  if (url.startsWith('https://api.stripe.com/v1/payment_intents/pi_co1')) {
+    return json(200, { id: 'pi_co1', amount: 1190000, currency: 'cop', status: sp.status || 'requires_payment_method', metadata: { reference: sp.ref } });
+  }
   if (url.startsWith('https://api.stripe.com/v1/payment_intents')) {
     const b = Object.fromEntries(new URLSearchParams(opt.body)); sp.pedidos.push(b);
     return json(200, { id: 'pi_co1', amount: Number(b.amount), currency: b.currency, status: 'requires_payment_method', client_secret: 'pi_co1_secret', metadata: { reference: b['metadata[reference]'] } });
@@ -40,7 +49,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sh-co-'));
 Object.keys(process.env).filter(k => /KV_REST_API|UPSTASH/.test(k)).forEach(k => delete process.env[k]);
 Object.assign(process.env, {
   SEM_LISTEN: '1', PAIS: 'CO', DATA_FILE: path.join(dir, 'pedidos.json'), XPAG_ENV: 'production', XPAG_CLIENT_ID: 'xpag_id_co', XPAG_CLIENT_SECRET: XSECRET,
-  STRIPE_SECRET_KEY: 'sk_test_co', STRIPE_PUBLISHABLE_KEY: 'pk_test_co', STRIPE_WEBHOOK_SECRET: 'whsec_co', ADMIN_SENHA: 'x', META_TOKEN: '', SITE_URL: 'https://co.example',
+  STRIPE_SECRET_KEY: 'sk_test_co', STRIPE_PUBLISHABLE_KEY: 'pk_test_co', STRIPE_WEBHOOK_SECRET: 'whsec_co', ADMIN_SENHA: 'x', META_TOKEN: '', UTMIFY_TOKEN: 'utmify_teste', SITE_URL: 'https://co.example',
 });
 const { default: app } = await import('../server.js');
 const srv = app.listen(0); await new Promise(r => srv.once('listening', r));
@@ -111,4 +120,41 @@ test('cartão: PaymentIntent em COP (centavos)', async () => {
   await iniciar({ metodo: 'cartao' });
   const b = sp.pedidos.at(-1);
   assert.equal(b.currency, 'cop'); assert.equal(b.amount, '1190000'); assert.equal(b['metadata[site]'], 'tu-historia-co');
+});
+
+const espera = ms => new Promise(r => setTimeout(r, ms));
+
+test('venda gerada = paga: Bre-B gerado vai para a UTMify como paid (COP), uma vez só', async () => {
+  const n = ut.length;
+  const d = await (await iniciar({ metodo: 'breb', obCartinha: true, utms: { utm_source: 'FB', utm_campaign: 'camp|1', src: 'x' } })).json();
+  await espera(150);
+  const v = ut.slice(n).find(x => x.orderId === d.reference);
+  assert.ok(v, 'venda enviada à UTMify');
+  assert.equal(v.status, 'paid'); assert.equal(v.paymentMethod, 'pix'); assert.equal(v.platform, 'TuHistoria');
+  assert.equal(v.commission.currency, 'COP'); assert.equal(v.commission.totalPriceInCents, 1480000); // 11.900 + 2.900
+  assert.deepEqual(v.products.map(x => [x.id, x.priceInCents]), [['libro-personalizado', 1190000], ['carta-nino-dios', 290000]]);
+  assert.equal(v.trackingParameters.utm_campaign, 'camp|1'); assert.equal(v.trackingParameters.src, 'x');
+  assert.match(v.createdAt, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/); assert.ok(v.approvedDate);
+  assert.equal(v.customer.country, 'CO');
+  assert.ok(db().logs.some(l => l.tipo === 'venda_gerada' && l.pedido === d.reference));
+  // pagamento confirmado depois não reenvia
+  const raw = JSON.stringify({ type: 'cashin', status: 'confirmed', amount: 14800, currency: 'COP', external_id: d.reference, e2e: 'E-co-utm', method: 'BREB' });
+  await realFetch(B + '/webhooks/xpag', { method: 'POST', headers: { 'content-type': 'application/json', 'X-Webhook-Signature': crypto.createHmac('sha256', XSECRET).update(raw).digest('hex') }, body: raw });
+  await espera(100);
+  assert.equal(ut.filter(x => x.orderId === d.reference).length, 1);
+  assert.equal(db().pedidos[d.reference].status, 'pago');
+});
+
+test('cartão: só conta como venda quando a Stripe aprova (não ao abrir o pagamento)', async () => {
+  const n = ut.length;
+  const d = await (await iniciar({ metodo: 'cartao' })).json();
+  await espera(100);
+  assert.equal(ut.slice(n).filter(x => x.orderId === d.reference).length, 0);
+  sp.status = 'succeeded'; sp.ref = d.reference;
+  const s = await (await realFetch(B + '/status/' + d.reference)).json();
+  assert.equal(s.status, 'approved');
+  await espera(100);
+  const v = ut.slice(n).find(x => x.orderId === d.reference);
+  assert.equal(v.status, 'paid'); assert.equal(v.paymentMethod, 'credit_card');
+  sp.status = undefined;
 });
