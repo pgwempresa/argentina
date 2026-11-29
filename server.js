@@ -84,7 +84,7 @@ const PRECOS = {
   expressa: emPesos(GR.expressa), expressaOriginal: emPesos(GR.expressaOriginal),
 };
 const ORDER_BUMP = { id: 'historinhas-extras', titulo: '+2 cuentos extra, 100 % personalizados', preco: emPesos(GR.extras), precoOriginal: emPesos(GR.extrasOriginal) };
-const ORDER_BUMP_CARTINHA = { id: 'carta-papa-noel', titulo: 'Carta de Papá Noel', preco: emPesos(GR.cartinha), ativo: true };
+const ORDER_BUMP_CARTINHA = { id: 'carta-nino-dios', titulo: 'Carta del Niño Dios', preco: emPesos(GR.cartinha), ativo: true };
 
 // ─────────────────────────── Utilitários ───────────────────────────
 const isEmail = v => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(v || ''));

@@ -831,7 +831,7 @@
         <h1 class="intro-headline">El regalo que se convierte en <em>el cuento favorito</em> de tu hijo</h1>
 
         <div class="intro-hero-banner">
-          <img loading="eager" decoding="async" fetchpriority="high" src="/img/pl-capa-natal.webp" alt="Niño con su libro personalizado">
+          <img loading="eager" decoding="async" fetchpriority="high" src="/img/es-capa-natal.webp" alt="Niño con su libro personalizado">
         </div>
 
         <p class="intro-sub">Crea un libro ilustrado y personalizado con el nombre, la personalidad y el aspecto de quien más quieres — <strong>tu hijo o hija, tu nieto, tu sobrino o tu ahijado.</strong></p>
@@ -1407,22 +1407,22 @@
                 <div class="kw-ob-row">
                   <svg class="kw-ob-arrow" viewbox="0 0 512 512" width="22" height="22" fill="#dc2626"><path fill="currentColor" d="M481,256L263.3,38.3v130.6H31v174.2h232.3v130.6L481,256z"></path></svg>
                   <div class="kw-ob-check" id="obCheck"></div>
-                  <img class="kw-ob-img" style="width:72px;height:54px" src="/img/pl-bump-2-historie.webp" alt="Cuentos extra" width="56" height="56" loading="lazy">
+                  <img class="kw-ob-img" style="width:72px;height:54px" src="/img/es-bump-2-cuentos.webp" alt="Cuentos extra" width="56" height="56" loading="lazy">
                   <div class="kw-ob-desc">
                     <span class="kw-ob-headline">SOLO HOY:</span> +2 CUENTOS EXTRA, 100 % PERSONALIZADOS – <span class="kw-ob-preco" id="obPreco">$ 4.900</span>
                   </div>
                 </div>
               </div>
 
-              <!-- Order Bump 2 — Carta de Papá Noel -->
+              <!-- Order Bump 2 — Carta del Niño Dios -->
               <div class="kw-ob" id="obCartinhaWrap" onclick="toggleObCartinha()">
-                <div class="kw-ob-title">¡SÍ, QUIERO LA CARTA DE PAPÁ NOEL!</div>
+                <div class="kw-ob-title">¡SÍ, QUIERO LA CARTA DEL NIÑO DIOS!</div>
                 <div class="kw-ob-row">
                   <svg class="kw-ob-arrow" viewbox="0 0 512 512" width="22" height="22" fill="#dc2626"><path fill="currentColor" d="M481,256L263.3,38.3v130.6H31v174.2h232.3v130.6L481,256z"></path></svg>
                   <div class="kw-ob-check" id="obCartinhaCheck"></div>
-                  <img class="kw-ob-img" src="/img/carta-papa-noel.webp" alt="Carta de Papá Noel" width="56" height="56" loading="lazy">
+                  <img class="kw-ob-img" src="/img/carta-nino-dios.webp" alt="Carta del Niño Dios" width="56" height="56" loading="lazy">
                   <div class="kw-ob-desc">
-                    <span class="kw-ob-headline">CARTA DE PAPÁ NOEL:</span> una carta personalizada con el nombre del niño, en la que Papá Noel cuenta lo bien que se ha portado este año. Solo tienes que imprimirla y ponerla junto al regalo – <span class="kw-ob-preco" id="obCartinhaPreco">$ 2.900</span>
+                    <span class="kw-ob-headline">CARTA DEL NIÑO DIOS:</span> una carta personalizada con el nombre del niño, en la que el Niño Dios le cuenta lo bien que se ha portado este año. Solo tienes que imprimirla y ponerla junto al regalo – <span class="kw-ob-preco" id="obCartinhaPreco">$ 2.900</span>
                   </div>
                 </div>
               </div>
@@ -1738,11 +1738,11 @@ function renderGenderDependentGrids() {
 //  CARROSSEL INFINITO (prova social + result)
 // ════════════════════════════════════════════
 const CAROUSEL_IMGS = [
-  IMG_BASE + 'pl-crianca-1.webp',
-  IMG_BASE + 'pl-crianca-5.webp',
-  IMG_BASE + 'pl-crianca-4.webp',
-  IMG_BASE + 'pl-crianca-3.webp',
-  IMG_BASE + 'pl-crianca-2.webp',
+  IMG_BASE + 'es-crianca-1.webp',
+  IMG_BASE + 'es-crianca-5.webp',
+  IMG_BASE + 'es-crianca-4.webp',
+  IMG_BASE + 'es-crianca-3.webp',
+  IMG_BASE + 'es-crianca-2.webp',
 ];
 function buildCarousel(elId) {
   const el = document.getElementById(elId);
@@ -2238,7 +2238,7 @@ function syncCheckoutReceipt(){
   if(addons.colorir)  h += `<div class="rr add"><span class="rl">Versión para colorear</span><span class="rv">+${fmtMoeda(PRICES.colorir)}</span></div>`;
   if(addons.expressa) h += `<div class="rr add"><span class="rl">Entrega exprés</span><span class="rv">+${fmtMoeda(PRICES.expressa)}</span></div>`;
   if(obExtras)        h += `<div class="rr add"><span class="rl">+2 cuentos extra</span><span class="rv">+${fmtMoeda(OB_PRECO)}</span></div>`;
-  if(obCartinha)      h += `<div class="rr add"><span class="rl">Carta de Papá Noel</span><span class="rv">+${fmtMoeda(OB_CARTINHA_PRECO)}</span></div>`;
+  if(obCartinha)      h += `<div class="rr add"><span class="rl">Carta del Niño Dios</span><span class="rv">+${fmtMoeda(OB_CARTINHA_PRECO)}</span></div>`;
   const totalFinal = calcTotalCheckout();
   h += `<div class="rr tot"><span class="rl">Total</span><span class="rv">${fmtMoeda(totalFinal)}</span></div>`;
   const el = document.getElementById('rec-checkout');

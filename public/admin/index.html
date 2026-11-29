@@ -356,7 +356,7 @@ button{cursor:pointer}
   ];
   const st = { pedidos: [], falhas: [], logs: [], vista: 'pedidos', nivel: null, limiteLogs: 150, periodo: 'hoje', tab: 'todos', busca: '', limite: 100, carregadoEm: 0, aberto: null };
 
-  const extrasDe = p => [p.addon_colorir && 'Colorir', p.addon_expressa && 'Expressa', p.obExtras && '+2 Histórias', p.obCartinha && 'Carta Papá Noel'].filter(Boolean);
+  const extrasDe = p => [p.addon_colorir && 'Colorir', p.addon_expressa && 'Expressa', p.obExtras && '+2 Histórias', p.obCartinha && 'Carta Niño Dios'].filter(Boolean);
   const metodoTxt = p => ({ transferencia: 'Transferência', nequi: p.instrucao && !p.instrucao.push && p.instrucao.metodo === 'NEQUI_QR' ? 'Nequi (QR)' : 'Nequi', breb: 'Bre-B', cartao: 'Cartão' }[p.metodo] || p.metodo || '—');
   const crianca = p => p.quizData?.child_name_full || p.quizData?.child_name || 'Sem nome';
   const grupo = s => (s === 'expired' || s === 'rejected') ? 'falhou' : s;
