@@ -5,3 +5,5 @@ prints/
 .playwright-mcp/
 *.png
 !public/**/*.png
+research_notes/
+reports/

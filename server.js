@@ -48,7 +48,7 @@ const MOEDA         = CFG.moeda;
 // método da página → method da XPag (cartão vai para a Stripe)
 const METODO_XPAG   = { transferencia: 'BANK_TRANSFER', nequi: 'NEQUI_PUSH', breb: 'BREB' };
 const ehXPag        = m => !!METODO_XPAG[m];
-const PIXEL_ID      = env.META_PIXEL_ID || '1684787799768459';  // Meta (tulibrito.tech)
+const PIXEL_ID      = env.META_PIXEL_ID || '2140188446636514';  // Meta (tulibrito.tech)
 const META_TOKEN    = env.META_TOKEN || '';      // token da API de Conversões (opcional)
 const UTMIFY_TOKEN  = env.UTMIFY_TOKEN || '';    // UTMify: credencial de API (Integrações → Webhooks → Credenciais de API)
 const ADMIN_SENHA   = env.ADMIN_SENHA || '';     // senha do /admin
