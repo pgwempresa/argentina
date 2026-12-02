@@ -1760,7 +1760,11 @@ function getUTMsFresh(){const f=capUTMs();if(Object.keys(f).length>Object.keys(U
 
 function getVal(id){const el=document.getElementById(id);return el?el.value.trim():''}
 const MOEDA_FMT = { locale: 'es-CO', moeda: 'COP' }; // o país vem do servidor (/config)
-function fmtMoeda(v){return Number(v||0).toLocaleString(MOEDA_FMT.locale,{style:'currency',currency:MOEDA_FMT.moeda,minimumFractionDigits:0,maximumFractionDigits:Number(v)%1?2:0})}
+function fmtMoeda(v){
+  const s=Number(v||0).toLocaleString(MOEDA_FMT.locale,{style:'currency',currency:MOEDA_FMT.moeda,minimumFractionDigits:0,maximumFractionDigits:Number(v)%1?2:0});
+  // Colômbia: "$ 11.900 COP" — sem o código o cliente pode achar que é dólar
+  return MOEDA_FMT.moeda==='COP' ? s+' COP' : s;
+}
 function isValidEmail(v){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)}
 
 function childFirstName(){
