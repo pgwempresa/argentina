@@ -110,18 +110,47 @@ button{cursor:pointer}
 .zen{border-radius:10px;padding:11px 14px;margin-bottom:16px;font-weight:500;display:flex;gap:10px;align-items:flex-start;line-height:1.45}
 .zen.ok{background:var(--ok-bg);color:var(--ok)}.zen.mal{background:var(--bad-bg);color:var(--bad)}
 .zen code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;background:color-mix(in srgb,currentColor 10%,transparent);padding:1px 5px;border-radius:5px}
-.metodos{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:16px}
-.metodos-tit{font-weight:600;margin-bottom:10px}
-.metodos-lista{display:flex;flex-wrap:wrap;gap:10px}
-.mt{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--surface-2);min-width:200px}
-.mt-nome{font-weight:600}.mt-gw{font-size:12px;color:var(--muted)}
-.mt-sw{margin-left:auto;position:relative;width:46px;height:26px;border-radius:13px;border:0;background:var(--line);cursor:pointer;transition:background .15s}
-.mt-sw::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:left .15s}
-.mt-sw[aria-checked=true]{background:var(--ok)}.mt-sw[aria-checked=true]::after{left:23px}
-.mt-sw:disabled{opacity:.5;cursor:wait}
-.mt.off .mt-nome{color:var(--bad)}
-.metodos-nota{font-size:12.5px;color:var(--ink-2);margin-top:10px}
-.metodos-erro{font-size:13px;color:var(--bad);margin-top:8px;font-weight:600}
+.resumo-pg{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-bottom:16px;font-weight:500}
+.resumo-pg a{margin-left:auto;font-weight:600;color:var(--focus);text-decoration:none}
+/* ── Pagamentos ── */
+.pgv h2{font-size:16px;margin:0}
+.pgv .sub{color:var(--ink-2);font-size:13px;margin:4px 0 0}
+.pgv-sec{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px;margin-bottom:18px}
+.pgv-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.cliente-ve{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--ink-2)}
+.cliente-ve b{background:var(--ok-bg);color:var(--ok);border-radius:99px;padding:2px 10px;font-size:12.5px}
+.cliente-ve .nada{background:var(--bad-bg);color:var(--bad)}
+.mrow{display:grid;grid-template-columns:auto 1fr auto 190px auto;gap:12px;align-items:center;padding:12px 4px;border-top:1px solid var(--line-2)}
+.mrow:first-child{border-top:0}
+.mrow .nome{font-weight:600}.mrow .det{font-size:12.5px;color:var(--muted)}
+.ord{display:flex;flex-direction:column;gap:2px}
+.ord button{width:26px;height:20px;border:1px solid var(--line);background:var(--surface);border-radius:6px;font-size:10px;line-height:1;cursor:pointer;color:var(--ink-2)}
+.ord button:disabled{opacity:.3;cursor:default}
+.sel{height:34px;border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:0 8px;width:100%}
+.pill.pv-ok{color:var(--ok);background:var(--ok-bg)}.pill.pv-off{color:var(--bad);background:var(--bad-bg)}.pill.pv-am{color:var(--wait);background:var(--wait-bg)}.pill.pv-neutro{color:var(--ink-2);background:var(--surface)}
+.gw-acoes a.btn{text-decoration:none;color:inherit}
+.sw{position:relative;width:46px;height:26px;border-radius:13px;border:0;background:var(--line);cursor:pointer;transition:background .15s;flex:none}
+.sw::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:left .15s}
+.sw[aria-checked=true]{background:var(--ok)}.sw[aria-checked=true]::after{left:23px}
+.sw:disabled{opacity:.5;cursor:wait}
+.gw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:14px}
+.gw{border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--surface-2);display:flex;flex-direction:column;gap:12px}
+.gw-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.gw-top .nm{font-weight:700;font-size:15px;margin-right:auto}
+.gw .lbl{font-size:12px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em;margin-bottom:5px;display:flex;gap:6px;align-items:center}
+.gw .org{font-size:10.5px;text-transform:none;letter-spacing:0;font-weight:600;border-radius:5px;padding:1px 6px;background:var(--surface);border:1px solid var(--line);color:var(--ink-2)}
+.gw .input{height:38px;font:13px ui-monospace,SFMono-Regular,Menlo,monospace}
+.gw-wh{display:flex;gap:6px}.gw-wh .input{flex:1;background:var(--surface)}
+.gw-acoes{display:flex;gap:8px;flex-wrap:wrap}
+.gw-msg{font-size:13px;font-weight:600;min-height:0}.gw-msg.ok{color:var(--ok)}.gw-msg.mal{color:var(--bad)}
+.gw-chips{display:flex;gap:6px;flex-wrap:wrap}.gw-chips span{font-size:12px;border:1px solid var(--line);border-radius:99px;padding:2px 9px;background:var(--surface)}
+.gw-novo{border:1.5px dashed var(--line);border-radius:12px;padding:16px;color:var(--ink-2);font-size:13px;display:flex;flex-direction:column;gap:6px;justify-content:center}
+.gw-novo b{color:var(--ink);font-size:14px}
+.sandbox-aviso{background:var(--bad-bg);color:var(--bad);border-radius:8px;padding:8px 10px;font-size:12.5px;font-weight:600}
+.hist{font-size:13px}.hist div{display:flex;gap:12px;padding:7px 0;border-top:1px solid var(--line-2)}.hist div:first-child{border-top:0}
+.hist time{color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums;min-width:120px}
+.pg-erro{background:var(--bad-bg);color:var(--bad);border-radius:8px;padding:9px 12px;font-weight:600;font-size:13px;margin-bottom:12px}
+@media (max-width:720px){.mrow{grid-template-columns:auto 1fr auto}.mrow .ord{grid-row:1/3}.mrow .sw{grid-column:3;grid-row:1}.mrow .sel{grid-column:2/4;grid-row:2}.mrow .pillc{display:none}.pgv-sec{padding:14px 12px}.gw-grid{grid-template-columns:1fr}}
 .aviso{background:var(--wait-bg);color:var(--wait);border-radius:10px;padding:10px 14px;margin-bottom:16px;font-weight:500}
 .mais{display:block;width:100%;border:0;border-top:1px solid var(--line);background:var(--surface-2);height:42px;color:var(--ink-2);font-weight:500}
 
@@ -213,9 +242,9 @@ button{cursor:pointer}
 <!-- Login -->
 <main class="login" id="telaLogin" hidden>
   <form class="login-card" id="formLogin">
-    <div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a2 2 0 0 1 2-2h13v16H6.5A2.5 2.5 0 0 0 4 21.5"/><path d="M19 17H6.5A2.5 2.5 0 0 0 4 19.5"/></svg></span><span>Tu Historia<small>España</small></span></div>
+    <div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a2 2 0 0 1 2-2h13v16H6.5A2.5 2.5 0 0 0 4 21.5"/><path d="M19 17H6.5A2.5 2.5 0 0 0 4 19.5"/></svg></span><span>Tu Historia<small class="marca-pais">Painel</small></span></div>
     <h1>Entrar no painel</h1>
-    <p>Pedidos gerados e pagos — Espanha.</p>
+    <p>Pedidos, pagamentos e gateways.</p>
     <label class="field"><span>Senha</span><input class="input" type="password" id="senha" autocomplete="current-password" required autofocus></label>
     <div class="erro-login" id="erroLogin" role="alert"></div>
     <button class="btn btn-primary" type="submit" id="btnEntrar">Entrar</button>
@@ -225,8 +254,8 @@ button{cursor:pointer}
 <!-- Painel -->
 <div id="telaApp" hidden>
   <header class="topbar"><div class="topbar-in">
-    <div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a2 2 0 0 1 2-2h13v16H6.5A2.5 2.5 0 0 0 4 21.5"/><path d="M19 17H6.5A2.5 2.5 0 0 0 4 19.5"/></svg></span><span>Tu Historia<small>España</small></span></div>
-    <nav class="nav" aria-label="Secções"><a href="#pedidos" data-v="pedidos" aria-current="page">Pedidos</a><a href="#logs" data-v="logs">Logs <span class="nav-badge" id="navErros" title="Erros nas últimas 24 h"></span></a></nav>
+    <div class="brand"><span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a2 2 0 0 1 2-2h13v16H6.5A2.5 2.5 0 0 0 4 21.5"/><path d="M19 17H6.5A2.5 2.5 0 0 0 4 19.5"/></svg></span><span>Tu Historia<small class="marca-pais">Painel</small></span></div>
+    <nav class="nav" aria-label="Secções"><a href="#pedidos" data-v="pedidos" aria-current="page">Pedidos</a><a href="#logs" data-v="logs">Logs <span class="nav-badge" id="navErros" title="Erros nas últimas 24 h"></span></a><a href="#pagamentos" data-v="pagamentos">Pagamentos</a></nav>
     <div class="grow"></div>
     <span class="atualizado" id="atualizado"></span>
     <button class="btn btn-icon" id="btnAtualizar" title="Atualizar" aria-label="Atualizar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button>
@@ -236,12 +265,7 @@ button{cursor:pointer}
   <main class="wrap">
     <div class="aviso" id="aviso" hidden></div>
     <div class="zen" id="zenEstado" hidden></div>
-    <section class="metodos" id="metodosPg" hidden aria-label="Métodos de pagamento">
-      <div class="metodos-tit">Métodos de pagamento no checkout</div>
-      <div class="metodos-lista" id="metodosLista"></div>
-      <div class="metodos-erro" id="metodosErro" role="alert"></div>
-      <div class="metodos-nota">Desligar tira o método só para <b>novos</b> clientes (vale em segundos). Pagamentos já gerados continuam valendo até pagar ou vencer; quem tiver um vencido é levado para um método ligado, como a mesma venda.</div>
-    </section>
+    <div class="resumo-pg" id="resumoPg" hidden></div>
 
     <div class="toolbar">
       <div class="seg" id="periodos" role="group" aria-label="Período">
@@ -293,6 +317,25 @@ button{cursor:pointer}
         </div>
         <div id="logLista"></div>
         <button class="mais" id="btnMaisLogs" hidden>Mostrar mais</button>
+      </section>
+    </div>
+    <div id="vPagamentos" class="pgv" hidden>
+      <div class="pg-erro" id="pgErro" hidden></div>
+      <section class="pgv-sec">
+        <div class="pgv-head">
+          <div><h2>Métodos no checkout</h2><p class="sub">O que o cliente vê, nesta ordem. Mudanças valem em segundos para novos clientes. Pagamentos já gerados continuam valendo até pagar ou vencer.</p></div>
+          <div class="cliente-ve" id="pgClienteVe"></div>
+        </div>
+        <div id="pgMetodosAdm"></div>
+      </section>
+      <section class="pgv-sec">
+        <div class="pgv-head"><div><h2>Gateways</h2><p class="sub">Chaves, ambiente e webhook de cada processador. Chave nova é testada antes de salvar. Campo vazio = mantém a atual.</p></div>
+          <button class="btn" id="btnTestarTodos">Testar conexões</button></div>
+        <div class="gw-grid" id="pgGateways"></div>
+      </section>
+      <section class="pgv-sec">
+        <div class="pgv-head"><div><h2>Histórico de mudanças</h2><p class="sub">Quem ligou, desligou ou trocou chaves (os segredos nunca aparecem).</p></div></div>
+        <div class="hist" id="pgHist"></div>
       </section>
     </div>
   </main>
@@ -446,9 +489,10 @@ button{cursor:pointer}
   async function carregar() {
     const b = $('btnAtualizar'); b.disabled = true;
     try {
-      carregarMetodos();
+      carregarPg();
       const d = await api('/api/admin/pedidos');
       if (d.pagamentos?.pais === 'CO') usarFuso('America/Bogota'); else usarFuso('America/Argentina/Buenos_Aires');
+      document.querySelectorAll('.marca-pais').forEach(e => { e.textContent = d.pagamentos?.pais === 'CO' ? 'Colombia' : d.pagamentos?.pais === 'AR' ? 'Argentina' : 'Painel'; });
       MOEDA = d.moeda || MOEDA;
       pintarPagamentos(d.pagamentos);
       st.falhas = (d.falhas || []).map((f, i) => ({ ...f, _i: 'f' + i }));
@@ -466,23 +510,119 @@ button{cursor:pointer}
     } finally { b.disabled = false; marcaAtualizado(); }
   }
 
-  // ── Métodos de pagamento: liga/desliga ──
-  function pintarMetodos(lista) {
-    $('metodosPg').hidden = false;
-    $('metodosLista').innerHTML = lista.map(m => `<div class="mt${m.ligado ? '' : ' off'}">
-      <div><div class="mt-nome">${esc(m.nome)}</div><div class="mt-gw">${esc(m.gateway)}${m.configurado ? '' : ' · sem chaves'} · ${m.ligado ? 'ligado' : 'DESLIGADO'}</div></div>
-      <button class="mt-sw" role="switch" aria-checked="${m.ligado}" data-m="${esc(m.id)}" aria-label="${esc(m.nome)}"></button></div>`).join('');
+  // ── Pagamentos: métodos, gateways, chaves ──
+  const pgst = { d: null, msgs: {} };
+  const PILL_M = m => m.ativo ? ['pv-ok', 'No ar'] : !m.ligado ? ['pv-off', 'Desligado'] : !m.gateways.find(g => g.id === m.gateway)?.ligado ? ['pv-off', 'Gateway desligado'] : ['pv-am', 'Sem chaves'];
+  function pintarResumoPg(d) {
+    const no = d.metodos.filter(m => m.ativo), off = d.metodos.filter(m => !m.ativo);
+    const gwNome = id => d.gateways.find(g => g.id === id)?.nome || id;
+    $('resumoPg').innerHTML = `<span>Checkout agora: ${no.length ? no.map(m => `<b>${esc(m.nome)}</b> (${esc(gwNome(m.gateway))})`).join(', ') : '<b style="color:var(--bad)">NENHUM método no ar</b>'}${off.length ? ` · <span style="color:var(--bad)">${off.map(m => esc(m.nome)).join(', ')} fora</span>` : ''}</span><a href="#pagamentos">Gerenciar pagamentos →</a>`;
+    $('resumoPg').hidden = false;
   }
-  async function carregarMetodos() {
-    try { pintarMetodos((await api('/api/admin/metodos')).metodos || []); } catch (e) { if (e.message !== 'sessao') $('metodosErro').textContent = e.message; }
+  function pintarPg(d) {
+    pgst.d = d; pintarResumoPg(d);
+    const no = d.metodos.filter(m => m.ativo);
+    $('pgClienteVe').innerHTML = 'Cliente vê: ' + (no.length ? no.map(m => `<b>${esc(m.nome)}</b>`).join(' ') : '<b class="nada">nada — ninguém paga</b>');
+    $('pgMetodosAdm').innerHTML = d.metodos.map((m, i) => {
+      const [pc, pt] = PILL_M(m);
+      const opts = m.gateways.map(g => `<option value="${esc(g.id)}"${g.id === m.gateway ? ' selected' : ''}>${esc(g.nome)}${g.configurado ? '' : ' (sem chaves)'}${g.ligado ? '' : ' (desligado)'}</option>`).join('');
+      return `<div class="mrow" data-m="${esc(m.id)}">
+        <div class="ord"><button data-a="sobe" ${i ? '' : 'disabled'} aria-label="Subir">▲</button><button data-a="desce" ${i < d.metodos.length - 1 ? '' : 'disabled'} aria-label="Descer">▼</button></div>
+        <div><div class="nome">${i + 1}. ${esc(m.nome)}</div><div class="det">Processado por ${esc(m.gateways.find(g => g.id === m.gateway)?.nome || '—')}${m.gateways.length < 2 ? ' · único gateway integrado para este método' : ''}</div></div>
+        <span class="pill ${pc} pillc">${pt}</span>
+        <select class="sel" data-a="gateway" aria-label="Gateway de ${esc(m.nome)}" ${m.gateways.length < 2 ? 'title="Quando outro gateway for integrado, ele aparece aqui"' : ''}>${opts}</select>
+        <button class="sw" role="switch" data-a="liga" aria-checked="${m.ligado}" aria-label="${esc(m.nome)} ligado"></button>
+      </div>`;
+    }).join('');
+    $('pgGateways').innerHTML = d.gateways.map(g => {
+      const msg = pgst.msgs[g.id];
+      const est = !g.ligado ? ['pv-off', 'Desligado'] : !g.configurado ? ['pv-am', 'Sem chaves'] : g.erro ? ['pv-off', 'Erro'] : g.erro === null && pgst.testado ? ['pv-ok', 'Conectado'] : ['pv-neutro', 'Configurado'];
+      const modo = g.id === 'stripe' ? (g.modo === 'live' ? ['pv-ok', 'LIVE'] : ['pv-am', 'TEST']) : (g.modo === 'sandbox' ? ['pv-am', 'SANDBOX'] : ['pv-ok', 'PRODUÇÃO']);
+      const temPainel = g.campos.some(f => f.origem === 'painel');
+      return `<div class="gw" data-g="${esc(g.id)}">
+        <div class="gw-top"><span class="nm">${esc(g.nome)}</span><span class="pill ${est[0]}">${est[1]}</span><span class="pill ${modo[0]}">${modo[1]}</span>
+          <button class="sw" role="switch" data-a="gw-liga" aria-checked="${g.ligado}" aria-label="${esc(g.nome)} ligado"></button></div>
+        ${g.erro ? `<div class="gw-msg mal">${esc(g.erro)}</div>` : ''}
+        ${g.modo === 'sandbox' ? '<div class="sandbox-aviso">Sandbox = pagamentos de TESTE. Cliente real não consegue pagar.</div>' : ''}
+        <div><div class="lbl">Métodos que processa</div><div class="gw-chips">${g.metodos.map(m => `<span>${esc(d.metodos.find(x => x.id === m)?.nome || m)}</span>`).join('') || '<span>—</span>'}</div></div>
+        <div><div class="lbl">URL do webhook (cadastre no ${esc(g.nome)})</div><div class="gw-wh"><input class="input" readonly value="${esc(g.webhookUrl)}"><button class="btn" data-a="copiar">Copiar</button></div></div>
+        ${g.campos.map(f => `<label><div class="lbl">${esc(f.rotulo)}${f.opcional ? ' · opcional' : ''}${f.origem ? `<span class="org">${f.origem === 'painel' ? 'do painel' : 'do servidor'}</span>` : ''}</div>
+          ${f.opcoes ? `<select class="sel" data-k="${esc(f.k)}">${f.opcoes.map(o => `<option value="${esc(o)}"${o === f.valor ? ' selected' : ''}>${o === 'production' ? 'Produção (pagamentos reais)' : o === 'sandbox' ? 'Sandbox (teste)' : esc(o)}</option>`).join('')}</select>`
+            : `<input class="input" data-k="${esc(f.k)}" ${f.secreto ? 'type="password" autocomplete="new-password"' : 'autocomplete="off"'} placeholder="${esc(f.valor || 'não configurado')}" value="${f.secreto ? '' : esc(f.valor)}" spellcheck="false">`}</label>`).join('')}
+        <div class="gw-acoes"><button class="btn" data-a="testar">Testar conexão</button><button class="btn" data-a="salvar" style="background:var(--navy);color:#fff;border-color:var(--navy)">Salvar chaves</button>
+          ${temPainel ? '<button class="btn" data-a="limpar">Voltar às do servidor</button>' : ''}<a class="btn" href="${esc(g.painel)}" target="_blank" rel="noopener">Abrir ${esc(g.nome)} ↗</a></div>
+        ${msg ? `<div class="gw-msg ${msg[0]}">${esc(msg[1])}</div>` : ''}
+      </div>`;
+    }).join('') + `<div class="gw-novo"><b>+ Outro gateway</b>Para ter reserva quando um cair: me passe o gateway e a documentação da API. Ele entra aqui como mais um card, e nos métodos você escolhe qual gateway processa cada um.</div>`;
+    $('pgHist').innerHTML = d.historico.length ? d.historico.map(h => `<div><time>${esc(fmtDataHora(h.em))}</time><span>${esc(h.mensagem)}</span></div>`).join('') : '<p class="t2">Nenhuma mudança ainda.</p>';
   }
-  $('metodosLista').addEventListener('click', async e => {
-    const b = e.target.closest('.mt-sw'); if (!b) return;
-    const ligar = b.getAttribute('aria-checked') !== 'true';
-    if (!ligar && !confirm('Desligar ' + b.getAttribute('aria-label') + ' para novos clientes?')) return;
-    $('metodosErro').textContent = ''; b.disabled = true;
-    try { pintarMetodos((await api('/api/admin/metodos', { method: 'POST', body: JSON.stringify({ id: b.dataset.m, ligado: ligar }) })).metodos || []); }
-    catch (err) { if (err.message !== 'sessao') $('metodosErro').textContent = err.message; b.disabled = false; }
+  function fmtDataHora(iso) { try { return fData.format(new Date(iso)) + ' · ' + fHora.format(new Date(iso)); } catch { return iso; } }
+  function erroPg(t) { $('pgErro').textContent = t || ''; $('pgErro').hidden = !t; if (t) $('pgErro').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  async function carregarPg(testar) {
+    try { const d = await api('/api/admin/pagamentos' + (testar ? '?testar=1' : '')); if (testar) pgst.testado = true; pintarPg(d); erroPg(''); }
+    catch (e) { if (e.message !== 'sessao') erroPg(e.message); }
+  }
+  async function postPg(url, body, btn) {
+    if (btn) btn.disabled = true; erroPg('');
+    try { const d = await api(url, { method: 'POST', body: JSON.stringify(body) }); if (d.metodos && d.gateways) pintarPg(d); return d; }
+    catch (e) { if (e.message !== 'sessao') erroPg(e.message); throw e; }
+    finally { if (btn) btn.disabled = false; }
+  }
+  $('btnTestarTodos').addEventListener('click', async e => { e.target.disabled = true; e.target.textContent = 'Testando…'; await carregarPg(true); e.target.disabled = false; e.target.textContent = 'Testar conexões'; });
+  $('pgMetodosAdm').addEventListener('click', async e => {
+    const b = e.target.closest('button'); if (!b) return; const id = b.closest('.mrow').dataset.m;
+    if (b.dataset.a === 'liga') {
+      const ligar = b.getAttribute('aria-checked') !== 'true';
+      if (!ligar && !confirm(`Desligar ${b.getAttribute('aria-label').replace(' ligado', '')} para novos clientes?`)) return;
+      await postPg('/api/admin/metodos', { id, ligado: ligar }, b).catch(() => {});
+    } else if (b.dataset.a === 'sobe' || b.dataset.a === 'desce') {
+      const o = pgst.d.metodos.map(m => m.id), i = o.indexOf(id), j = b.dataset.a === 'sobe' ? i - 1 : i + 1;
+      [o[i], o[j]] = [o[j], o[i]];
+      await postPg('/api/admin/metodos/ordem', { ordem: o }, b).catch(() => {});
+    }
+  });
+  $('pgMetodosAdm').addEventListener('change', async e => {
+    const s = e.target.closest('select[data-a=gateway]'); if (!s) return; const id = s.closest('.mrow').dataset.m;
+    await postPg('/api/admin/metodos', { id, gateway: s.value }, s).catch(() => carregarPg());
+  });
+  $('pgGateways').addEventListener('click', async e => {
+    const b = e.target.closest('button'); if (!b) return; const card = b.closest('.gw'), id = card.dataset.g;
+    const nome = pgst.d.gateways.find(g => g.id === id)?.nome || id;
+    const msg = (tipo, t) => { pgst.msgs[id] = [tipo, t]; if (pgst.d) pintarPg(pgst.d); };
+    if (b.dataset.a === 'copiar') { const i = card.querySelector('.gw-wh input'); i.select(); navigator.clipboard?.writeText(i.value); b.textContent = 'Copiado'; setTimeout(() => b.textContent = 'Copiar', 1500); return; }
+    if (b.dataset.a === 'gw-liga') {
+      const ligar = b.getAttribute('aria-checked') !== 'true';
+      if (!ligar && !confirm(`Desligar ${nome}? Todos os métodos dele saem do checkout.`)) return;
+      await postPg('/api/admin/gateways/' + id, { ligado: ligar }, b).catch(() => {}); return;
+    }
+    if (b.dataset.a === 'testar') {
+      b.disabled = true; b.textContent = 'Testando…';
+      try { const r = await api('/api/admin/gateways/' + id + '/testar', { method: 'POST', body: '{}' }); msg(r.ok ? 'ok' : 'mal', r.ok ? `Conectado (${r.modo}). As chaves salvas funcionam.` : 'Falhou: ' + r.erro); }
+      catch (err) { if (err.message !== 'sessao') msg('mal', err.message); }
+      return;
+    }
+    if (b.dataset.a === 'limpar') {
+      if (!confirm(`Apagar as chaves do ${nome} salvas no painel e voltar às do servidor?`)) return;
+      await postPg('/api/admin/gateways/' + id, { limpar: true }, b).then(() => msg('ok', 'Voltou às chaves do servidor.')).catch(() => {}); return;
+    }
+    if (b.dataset.a === 'salvar') {
+      const cred = {}; card.querySelectorAll('[data-k]').forEach(i => { if (i.value.trim()) cred[i.dataset.k] = i.value.trim(); });
+      const atual = pgst.d.gateways.find(g => g.id === id);
+      const amb = atual.campos.find(f => f.k === 'ambiente');
+      if (amb && cred.ambiente === amb.valor) delete cred.ambiente;
+      atual.campos.filter(f => !f.secreto && !f.opcoes).forEach(f => { if (cred[f.k] === f.valor) delete cred[f.k]; });
+      if (!Object.keys(cred).length) { msg('mal', 'Nada mudou. Cole a chave nova no campo e salve.'); return; }
+      if (cred.ambiente === 'sandbox' && !confirm('Sandbox = pagamentos de TESTE. Clientes reais não vão conseguir pagar. Continuar?')) return;
+      b.disabled = true; b.textContent = 'Testando e salvando…';
+      try { await postPg('/api/admin/gateways/' + id, { cred }); msg('ok', 'Chaves testadas e salvas. Já estão valendo.'); }
+      catch (err) {
+        if (err.message === 'sessao') return;
+        erroPg(''); // o erro aparece só no card do gateway
+        if (/recusou as chaves/.test(err.message) && confirm(err.message + '\n\nSalvar mesmo assim? (o cliente pode não conseguir pagar)')) {
+          await postPg('/api/admin/gateways/' + id, { cred, forcar: true }).then(() => msg('mal', 'Salvo SEM passar no teste. Confira!')).catch(() => {});
+        } else msg('mal', err.message);
+      }
+    }
   });
 
   // Estado das integrações XPag (transferência) e Stripe (cartão), vindo do servidor a cada atualização
@@ -498,7 +638,7 @@ button{cursor:pointer}
     else partes.push(`Stripe ligada · <code>${esc(s.modo)}</code>${s.conta ? ' · ' + esc(s.conta) : ''} · webhook ${s.webhookAssinado ? 'com assinatura' : 'sem <code>STRIPE_WEBHOOK_SECRET</code> (confirmação por consulta)'}`);
     if (g.meta) partes.push(`Meta Pixel <code>${esc(g.meta.pixel)}</code> · ${g.meta.api ? 'API de Conversões ligada' : 'sem <code>META_TOKEN</code> (só Pixel)'} · compra contada na <b>venda gerada</b>`);
     if (g.utmify) partes.push(g.utmify.chaves ? 'UTMify ligada · gerada = pendente, paga = aprovada' : 'UTMify: sem <code>UTMIFY_TOKEN</code>');
-    el.className = 'zen ' + (mal ? 'mal' : 'ok'); el.innerHTML = partes.join('<br>'); el.hidden = false;
+    el.className = 'zen ' + (mal ? 'mal' : 'ok'); el.innerHTML = '<div>' + partes.join('<br>') + '</div>'; el.hidden = st.vista === 'pagamentos';
   }
 
   function marcaAtualizado() {
@@ -731,12 +871,15 @@ button{cursor:pointer}
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
   function mudarVista() {
-    st.vista = location.hash === '#logs' ? 'logs' : 'pedidos';
-    $('vPedidos').hidden = st.vista !== 'pedidos'; $('vLogs').hidden = st.vista !== 'logs';
+    st.vista = location.hash === '#logs' ? 'logs' : location.hash === '#pagamentos' ? 'pagamentos' : 'pedidos';
+    $('vPedidos').hidden = st.vista !== 'pedidos'; $('vLogs').hidden = st.vista !== 'logs'; $('vPagamentos').hidden = st.vista !== 'pagamentos';
+    document.querySelector('.toolbar').hidden = st.vista === 'pagamentos';
+    if (st.vista === 'pagamentos') $('zenEstado').hidden = true; else if ($('zenEstado').innerHTML) $('zenEstado').hidden = false;
+    if (st.vista === 'pagamentos' && $('telaApp').hidden === false) carregarPg();
     document.querySelectorAll('.nav a').forEach(a => a.toggleAttribute('aria-current', a.dataset.v === st.vista));
     document.querySelectorAll('.nav a[aria-current]').forEach(a => a.setAttribute('aria-current', 'page'));
     $('busca').placeholder = st.vista === 'logs' ? 'Procurar e-mail, código, IP…' : 'Procurar nome ou e-mail';
-    document.title = (st.vista === 'logs' ? 'Logs' : 'Pedidos') + ' · Tu Historia';
+    document.title = ({ logs: 'Logs', pagamentos: 'Pagamentos' }[st.vista] || 'Pedidos') + ' · Tu Historia';
     if (st.pedidos.length || st.logs.length) render();
   }
 

@@ -50,7 +50,6 @@ const MOEDA         = CFG.moeda;
 const METODO_XPAG   = { transferencia: 'BANK_TRANSFER', nequi: 'NEQUI_QR', breb: 'BREB' };
 const ehXPag        = m => !!METODO_XPAG[m];
 const NOME_METODO   = { transferencia: 'Transferência (CVU)', nequi: 'Nequi', breb: 'Bre-B', cartao: 'Cartão' };
-const GATEWAY       = m => (m === 'cartao' ? 'Stripe' : 'XPag');
 const PIXEL_ID      = env.META_PIXEL_ID || '2140188446636514';  // Meta (tulibrito.tech)
 const META_TOKEN    = env.META_TOKEN || '';      // token da API de Conversões (opcional)
 const UTMIFY_TOKEN  = env.UTMIFY_TOKEN || '';    // UTMify: credencial de API (Integrações → Webhooks → Credenciais de API)
@@ -60,20 +59,56 @@ const KV_PREFIXO    = Object.keys(env).find(k => k.endsWith('KV_REST_API_URL') &
 const REDIS_URL     = (KV_PREFIXO != null ? env[KV_PREFIXO + 'KV_REST_API_URL'] : env.UPSTASH_REDIS_REST_URL) || '';
 const REDIS_TOKEN   = (KV_PREFIXO != null ? env[KV_PREFIXO + 'KV_REST_API_TOKEN'] : env.UPSTASH_REDIS_REST_TOKEN) || '';
 
-// XPag (transferência). XPAG_ENV=sandbox usa as credenciais públicas de teste da doc.
-const XPAG_ENV      = env.XPAG_ENV === 'sandbox' ? 'sandbox' : 'production';
-const XPAG_ID       = XPAG_ENV === 'sandbox' ? (env.XPAG_CLIENT_ID || XPAG_SANDBOX.clientId) : (env.XPAG_CLIENT_ID || '');
-const XPAG_SECRET   = XPAG_ENV === 'sandbox' ? (env.XPAG_CLIENT_SECRET || XPAG_SANDBOX.clientSecret) : (env.XPAG_CLIENT_SECRET || '');
-const TEM_XPAG      = !!(XPAG_ID && XPAG_SECRET);
-const xpag = criarXPag({ clientId: XPAG_ID, clientSecret: XPAG_SECRET, timeoutMs: 20000 });
-
-// Stripe (cartão)
-const STRIPE_SK     = env.STRIPE_SECRET_KEY || '';
-const STRIPE_PK     = env.STRIPE_PUBLISHABLE_KEY || '';
-const stripeWhSecret = () => env.STRIPE_WEBHOOK_SECRET || '';
-const TEM_STRIPE    = !!(STRIPE_SK && /^pk_/.test(STRIPE_PK));
-const STRIPE_MODO   = /^sk_live_|^rk_live_/.test(STRIPE_SK) ? 'live' : 'test';
-const stripe = criarStripe({ secretKey: STRIPE_SK, timeoutMs: 20000 });
+// ─────────────────────────── Gateways ───────────────────────────
+// Chaves padrão vêm do .env; o /admin → Pagamentos pode trocar (guardadas no banco, valem sem reiniciar).
+// Um gateway novo entra aqui (nome, métodos que atende, campos) + o código de cobrança/consulta dele.
+const GATEWAYS = {
+  xpag: {
+    nome: 'XPag', metodos: ['transferencia', 'nequi', 'breb'], webhook: '/webhooks/xpag', painel: 'https://xpag.global',
+    campos: [
+      { k: 'ambiente', rotulo: 'Ambiente', opcoes: ['production', 'sandbox'] },
+      { k: 'clientId', rotulo: 'Client ID', teste: v => v.length >= 6 },
+      { k: 'clientSecret', rotulo: 'Client Secret', secreto: true, teste: v => v.length >= 8 },
+    ],
+  },
+  stripe: {
+    nome: 'Stripe', metodos: ['cartao'], webhook: '/webhooks/stripe', painel: 'https://dashboard.stripe.com/apikeys',
+    campos: [
+      { k: 'publishableKey', rotulo: 'Publishable key (pk_…)', teste: v => /^pk_(live|test)_\w+$/.test(v) },
+      { k: 'secretKey', rotulo: 'Secret key (sk_… ou rk_…)', secreto: true, teste: v => /^(sk|rk)_(live|test)_\w+$/.test(v) },
+      { k: 'webhookSecret', rotulo: 'Webhook secret (whsec_…)', secreto: true, opcional: true, teste: v => /^whsec_\w+$/.test(v) },
+    ],
+  },
+};
+const CRED_ENV = {
+  xpag: { ambiente: env.XPAG_ENV === 'sandbox' ? 'sandbox' : 'production', clientId: env.XPAG_CLIENT_ID || '', clientSecret: env.XPAG_CLIENT_SECRET || '' },
+  stripe: { publishableKey: env.STRIPE_PUBLISHABLE_KEY || '', secretKey: env.STRIPE_SECRET_KEY || '', webhookSecret: env.STRIPE_WEBHOOK_SECRET || '' },
+};
+// .env + o que foi salvo no painel (campo vazio no painel = usa o do .env)
+function juntarCred(painel = {}) {
+  const c = {};
+  for (const g of Object.keys(GATEWAYS)) c[g] = { ...CRED_ENV[g], ...Object.fromEntries(Object.entries(painel[g] || {}).filter(([, v]) => v)) };
+  // sandbox sem chaves próprias: as públicas de teste da doc (nunca as de produção do .env)
+  if (c.xpag.ambiente === 'sandbox' && !painel.xpag?.clientId && CRED_ENV.xpag.ambiente !== 'sandbox') {
+    c.xpag.clientId = XPAG_SANDBOX.clientId; c.xpag.clientSecret = XPAG_SANDBOX.clientSecret;
+  }
+  if (c.xpag.ambiente === 'sandbox') { c.xpag.clientId ||= XPAG_SANDBOX.clientId; c.xpag.clientSecret ||= XPAG_SANDBOX.clientSecret; }
+  return c;
+}
+const novoXPag = c => criarXPag({ clientId: c.clientId, clientSecret: c.clientSecret, timeoutMs: 20000 });
+const novoStripe = c => criarStripe({ secretKey: c.secretKey, timeoutMs: 20000 });
+let XPAG_ENV, XPAG_ID, XPAG_SECRET, TEM_XPAG, xpag, STRIPE_SK, STRIPE_PK, STRIPE_WH, TEM_STRIPE, STRIPE_MODO, stripe;
+let credAtual = '';
+function aplicarCredenciais(painel) {
+  const c = juntarCred(painel), chave = JSON.stringify(c);
+  if (chave === credAtual) return; credAtual = chave;
+  XPAG_ENV = c.xpag.ambiente === 'sandbox' ? 'sandbox' : 'production';
+  XPAG_ID = c.xpag.clientId; XPAG_SECRET = c.xpag.clientSecret; TEM_XPAG = !!(XPAG_ID && XPAG_SECRET); xpag = novoXPag(c.xpag);
+  STRIPE_SK = c.stripe.secretKey; STRIPE_PK = c.stripe.publishableKey; STRIPE_WH = c.stripe.webhookSecret;
+  TEM_STRIPE = !!(STRIPE_SK && /^pk_/.test(STRIPE_PK)); STRIPE_MODO = /^sk_live_|^rk_live_/.test(STRIPE_SK) ? 'live' : 'test'; stripe = novoStripe(c.stripe);
+}
+aplicarCredenciais({});
+const stripeWhSecret = () => STRIPE_WH;
 // Texto na fatura do cartão (máx. 22 caracteres; a Stripe junta ao prefixo da conta)
 const STRIPE_DESCRITOR = (env.STRIPE_DESCRITOR || '').replace(/[^A-Za-z0-9 .-]/g, '').slice(0, 22) || undefined;
 
@@ -242,16 +277,30 @@ function arquivoStore() {
 // ─────────────────────── Métodos ligados (/admin) ───────────────────────
 // Desligar um método no painel tira-o só das NOVAS cobranças (ex.: gateway fora do ar).
 // Pagamentos já gerados continuam valendo (webhook, consulta, tela de pagamento) até pagar ou vencer.
-let cacheMetodos = { em: 0, desligados: [] };
-async function metodosDesligados() {
-  if (Date.now() - cacheMetodos.em > 5000) {
+// config (banco): { metodos: { nequi: { ligado, gateway } }, ordem: [...], gateways: { xpag: { ligado, cred } } }
+let painelCfg = { em: 0, c: {} };
+async function configPainel(forcar) {
+  if (forcar || Date.now() - painelCfg.em > 5000) {
     const c = await comTimeout(store.config().catch(() => undefined), 3000);
-    cacheMetodos = { em: Date.now(), desligados: c === undefined ? cacheMetodos.desligados : (Array.isArray(c?.metodosDesligados) ? c.metodosDesligados : []) };
+    if (c !== undefined) {
+      const n = c || {};
+      // formato antigo: { metodosDesligados: [...] }
+      if (Array.isArray(n.metodosDesligados) && !n.metodos) n.metodos = Object.fromEntries(n.metodosDesligados.map(m => [m, { ligado: false }]));
+      painelCfg = { em: Date.now(), c: n };
+      aplicarCredenciais(Object.fromEntries(Object.entries(n.gateways || {}).map(([g, v]) => [g, v.cred || {}])));
+    } else painelCfg.em = Date.now();
   }
-  return cacheMetodos.desligados;
+  return painelCfg.c;
 }
-const temChaves = m => (m === 'cartao' ? TEM_STRIPE : TEM_XPAG);
-async function metodosVenda() { const off = await metodosDesligados(); return CFG.metodos.filter(m => !off.includes(m)); }
+await configPainel(true);
+const gatewaysDoMetodo = m => Object.keys(GATEWAYS).filter(g => GATEWAYS[g].metodos.includes(m));
+const gatewayDe = (m, c = painelCfg.c) => { const g = c.metodos?.[m]?.gateway; return gatewaysDoMetodo(m).includes(g) ? g : gatewaysDoMetodo(m)[0]; };
+const gatewayLigado = (g, c = painelCfg.c) => c.gateways?.[g]?.ligado !== false;
+const temChavesGw = g => (g === 'stripe' ? TEM_STRIPE : g === 'xpag' ? TEM_XPAG : false);
+const temChaves = m => temChavesGw(gatewayDe(m));
+const ordemMetodos = (c = painelCfg.c) => { const o = (c.ordem || []).filter(m => CFG.metodos.includes(m)); return [...o, ...CFG.metodos.filter(m => !o.includes(m))]; };
+const metodoAtivo = (m, c = painelCfg.c) => c.metodos?.[m]?.ligado !== false && gatewayLigado(gatewayDe(m, c), c);
+async function metodosVenda() { const c = await configPainel(); return ordemMetodos(c).filter(m => metodoAtivo(m, c)); }
 
 // ─────────────────────────── Logs ───────────────────────────
 // nivel: erro | aviso | sucesso | info
@@ -895,18 +944,38 @@ async function conferirPendentes() {
 }
 
 // Diagnóstico das integrações para o topo do painel
+// Testa as chaves de um gateway (as atuais ou as que o painel quer salvar). Devolve null se ok, ou o erro.
+const erroTxt = e => [e.http && 'HTTP ' + e.http, e.code, e.message].filter(Boolean).join(' · ');
+async function testarGateway(g, c) {
+  try {
+    if (g === 'xpag') {
+      if (!c.clientId || !c.clientSecret) return 'Faltam Client ID e Client Secret.';
+      await novoXPag(c).consultar({ external_id: 'diagnostico-painel' }).catch(e => {
+        // "não encontrado" = credenciais aceites (só não existe essa cobrança)
+        if (e.http === 404 || /not_found|missing_reference/.test(e.code || '')) return; // inclui transaction_not_found (HTTP 200, ok:false)
+        throw e;
+      });
+      return null;
+    }
+    if (g === 'stripe') {
+      if (!c.secretKey) return 'Falta a Secret key.';
+      if (!/^pk_/.test(c.publishableKey || '')) return 'Falta a Publishable key (pk_…).';
+      if (/_live_/.test(c.secretKey) !== /_live_/.test(c.publishableKey)) return 'Uma chave é live e a outra é test — use as duas do mesmo modo.';
+      await novoStripe(c).conta();
+      return null;
+    }
+    return 'Gateway sem teste.';
+  } catch (e) { return erroTxt(e) || 'Falhou.'; }
+}
+// sem resposta no prazo = falhou (não pode passar como "ok")
+const testarComPrazo = (g, c, ms = 10000) => Promise.race([testarGateway(g, c), espera(ms).then(() => `Sem resposta em ${ms / 1000} s`)]);
 async function diagnostico() {
+  const cred = juntarCred(Object.fromEntries(Object.entries(painelCfg.c.gateways || {}).map(([g, v]) => [g, v.cred || {}])));
   const xp = { chaves: TEM_XPAG, ambiente: XPAG_ENV, erro: null, webhook: '/webhooks/xpag' };
   const st = { chaves: TEM_STRIPE, modo: STRIPE_MODO, webhookAssinado: !!stripeWhSecret(), erro: null, webhook: '/webhooks/stripe' };
   const tarefas = [];
-  if (TEM_XPAG) tarefas.push(xpag.consultar({ external_id: 'diagnostico-painel' }).then(() => {}, e => {
-    // "não encontrado" = credenciais aceites (só não existe essa cobrança)
-    if (e.http === 404 || /not_found|missing_reference/.test(e.code || '')) return; // inclui transaction_not_found (HTTP 200, ok:false)
-    xp.erro = [e.http && 'HTTP ' + e.http, e.code, e.message].filter(Boolean).join(' · ');
-  }));
-  if (STRIPE_SK) tarefas.push(stripe.conta().then(() => { st.conta = /^rk_/.test(STRIPE_SK) ? 'chave restrita' : 'chave secreta'; },
-    e => { st.erro = [e.http && 'HTTP ' + e.http, e.code, e.message].filter(Boolean).join(' · '); }));
-  if (STRIPE_SK && !/^pk_/.test(STRIPE_PK)) st.erro = 'Falta STRIPE_PUBLISHABLE_KEY (pk_…)';
+  if (TEM_XPAG) tarefas.push(testarGateway('xpag', cred.xpag).then(e => { xp.erro = e; }));
+  if (STRIPE_SK) tarefas.push(testarGateway('stripe', cred.stripe).then(e => { st.erro = e; if (!e) st.conta = /^rk_/.test(STRIPE_SK) ? 'chave restrita' : 'chave secreta'; }));
   await comTimeout(Promise.all(tarefas), 6000);
   return { xpag: xp, stripe: st, utmify: { chaves: !!UTMIFY_TOKEN }, meta: { pixel: PIXEL_ID, api: !!META_TOKEN }, pais: PAIS, moeda: MOEDA };
 }
@@ -927,24 +996,116 @@ app.get('/api/admin/pedidos', exigeSessao, async (req, res) => {
   }
 });
 
-// Ligar/desligar métodos de pagamento (vale em segundos para novos clientes)
-async function listaMetodos() {
-  const off = await metodosDesligados();
-  return CFG.metodos.map(m => ({ id: m, nome: NOME_METODO[m] || m, gateway: GATEWAY(m), ligado: !off.includes(m), configurado: temChaves(m) }));
+// ─────────────── /admin → Pagamentos: gateways, chaves, métodos, ordem ───────────────
+// Segredos nunca voltam para o navegador: só os 4 últimos caracteres.
+const mascara = v => (v ? '••••' + String(v).slice(-4) : '');
+async function estadoPagamentos(req, comTeste) {
+  const c = await configPainel(true);
+  const painelCred = g => c.gateways?.[g]?.cred || {};
+  const cred = juntarCred(Object.fromEntries(Object.keys(GATEWAYS).map(g => [g, painelCred(g)])));
+  const gateways = await Promise.all(Object.entries(GATEWAYS).map(async ([id, G]) => ({
+    id, nome: G.nome, ligado: gatewayLigado(id, c), painel: G.painel,
+    webhookUrl: baseUrl(req) + G.webhook,
+    metodos: G.metodos.filter(m => CFG.metodos.includes(m)),
+    configurado: temChavesGw(id),
+    modo: id === 'stripe' ? STRIPE_MODO : XPAG_ENV,
+    erro: comTeste && temChavesGw(id) ? await testarComPrazo(id, cred[id], 8000) : null,
+    campos: G.campos.map(f => ({
+      k: f.k, rotulo: f.rotulo, secreto: !!f.secreto, opcional: !!f.opcional, opcoes: f.opcoes || null,
+      valor: f.secreto ? mascara(cred[id][f.k]) : (cred[id][f.k] || ''),
+      origem: painelCred(id)[f.k] ? 'painel' : CRED_ENV[id][f.k] ? 'servidor' : '',
+    })),
+  })));
+  const metodos = ordemMetodos(c).map(m => ({
+    id: m, nome: NOME_METODO[m] || m, ligado: c.metodos?.[m]?.ligado !== false, ativo: metodoAtivo(m, c) && temChaves(m),
+    gateway: gatewayDe(m, c), gateways: gatewaysDoMetodo(m).map(g => ({ id: g, nome: GATEWAYS[g].nome, ligado: gatewayLigado(g, c), configurado: temChavesGw(g) })),
+  }));
+  const hist = (await store.logs().catch(() => [])).filter(l => l.pais === PAIS && /^(metodo|gateway)_alterado$/.test(l.tipo)).slice(0, 15)
+    .map(l => ({ em: l.em, mensagem: l.mensagem }));
+  return { gateways, metodos, historico: hist, alteradoEm: c.alteradoEm || null };
 }
-app.get('/api/admin/metodos', exigeSessao, async (req, res) => res.json({ metodos: await listaMetodos() }));
+// grava a config nova só se sobrar pelo menos 1 método que o cliente consegue usar
+async function salvarPainel(novo, req, logTipo, logMsg) {
+  const ativos = CFG.metodos.filter(m => metodoAtivo(m, novo) && temChavesGw(gatewayDe(m, novo)));
+  if (!ativos.length) return 'Deixe pelo menos um método ligado — senão ninguém consegue pagar.';
+  novo.alteradoEm = new Date().toISOString(); delete novo.metodosDesligados;
+  try { await store.salvarConfig(novo); } catch (e) { return 'Não consegui salvar: ' + e.message; }
+  await configPainel(true);
+  await registrarLog('aviso', logTipo, { mensagem: logMsg, ip: clientIp(req) });
+  return null;
+}
+const copia = o => JSON.parse(JSON.stringify(o || {}));
+app.get('/api/admin/pagamentos', exigeSessao, async (req, res) => res.json(await estadoPagamentos(req, req.query.testar === '1')));
+// compatível com o painel antigo
+app.get('/api/admin/metodos', exigeSessao, async (req, res) => res.json({ metodos: (await estadoPagamentos(req)).metodos }));
+
+// método: { id, ligado?, gateway? }
 app.post('/api/admin/metodos', exigeSessao, async (req, res) => {
-  const id = String(req.body?.id || ''), ligado = !!req.body?.ligado;
+  const id = String(req.body?.id || '');
   if (!CFG.metodos.includes(id)) return res.status(400).json({ erro: 'Método desconhecido.' });
-  cacheMetodos.em = 0;
-  const off = new Set(await metodosDesligados());
-  if (ligado) off.delete(id); else off.add(id);
-  if (!CFG.metodos.some(m => !off.has(m) && temChaves(m))) return res.status(400).json({ erro: 'Deixe pelo menos um método ligado — senão ninguém consegue pagar.' });
-  try { await store.salvarConfig({ metodosDesligados: [...off], alteradoEm: new Date().toISOString() }); }
-  catch (e) { return res.status(500).json({ erro: 'Não consegui salvar: ' + e.message }); }
-  cacheMetodos = { em: Date.now(), desligados: [...off] };
-  await registrarLog('aviso', 'metodo_alterado', { metodo: id, mensagem: `${NOME_METODO[id] || id} (${GATEWAY(id)}) ${ligado ? 'LIGADO' : 'DESLIGADO'} no painel`, ip: clientIp(req) });
-  res.json({ metodos: await listaMetodos() });
+  const novo = copia(await configPainel(true)); novo.metodos ||= {}; novo.metodos[id] ||= {};
+  const msg = [];
+  if (typeof req.body?.ligado === 'boolean') {
+    if (req.body.ligado && !temChavesGw(gatewayDe(id, novo))) return res.status(400).json({ erro: `O gateway de ${NOME_METODO[id]} está sem chaves. Configure as chaves antes de ligar.` });
+    novo.metodos[id].ligado = req.body.ligado; msg.push(req.body.ligado ? 'LIGADO' : 'DESLIGADO');
+  }
+  if (req.body?.gateway != null) {
+    const g = String(req.body.gateway);
+    if (!gatewaysDoMetodo(id).includes(g)) return res.status(400).json({ erro: `${GATEWAYS[g]?.nome || g} não processa ${NOME_METODO[id]}.` });
+    novo.metodos[id].gateway = g; msg.push('agora pelo ' + GATEWAYS[g].nome);
+  }
+  if (!msg.length) return res.status(400).json({ erro: 'Nada para mudar.' });
+  const erro = await salvarPainel(novo, req, 'metodo_alterado', `${NOME_METODO[id]}: ${msg.join(', ')} (painel)`);
+  if (erro) return res.status(400).json({ erro });
+  const est = await estadoPagamentos(req); res.json({ ...est, metodos: est.metodos });
+});
+
+// ordem no checkout: { ordem: ['cartao','nequi',...] }
+app.post('/api/admin/metodos/ordem', exigeSessao, async (req, res) => {
+  const o = Array.isArray(req.body?.ordem) ? req.body.ordem.map(String).filter(m => CFG.metodos.includes(m)) : [];
+  if (new Set(o).size !== CFG.metodos.length) return res.status(400).json({ erro: 'Ordem inválida.' });
+  const novo = copia(await configPainel(true)); novo.ordem = o;
+  const erro = await salvarPainel(novo, req, 'metodo_alterado', 'Ordem no checkout: ' + o.map(m => NOME_METODO[m]).join(' → '));
+  if (erro) return res.status(400).json({ erro });
+  res.json(await estadoPagamentos(req));
+});
+
+// gateway: { ligado?, cred?: { campo: valor }, limpar?: true (volta às chaves do servidor), forcar?: salva mesmo se o teste falhar }
+app.post('/api/admin/gateways/:id', exigeSessao, async (req, res) => {
+  const id = req.params.id, G = GATEWAYS[id];
+  if (!G) return res.status(404).json({ erro: 'Gateway desconhecido.' });
+  const novo = copia(await configPainel(true)); novo.gateways ||= {}; novo.gateways[id] ||= {};
+  const gw = novo.gateways[id], msg = [];
+  if (typeof req.body?.ligado === 'boolean') { gw.ligado = req.body.ligado; msg.push(req.body.ligado ? 'LIGADO' : 'DESLIGADO'); }
+  if (req.body?.limpar) { delete gw.cred; msg.push('chaves voltaram às do servidor'); }
+  else if (req.body?.cred && typeof req.body.cred === 'object') {
+    const cred = { ...(gw.cred || {}) }, mudou = [];
+    for (const f of G.campos) {
+      const v = String(req.body.cred[f.k] ?? '').trim();
+      if (!v || v.startsWith('••••')) continue; // vazio = não mexe
+      if (f.opcoes ? !f.opcoes.includes(v) : (f.teste && !f.teste(v))) return res.status(400).json({ erro: `${f.rotulo}: formato inválido.`, campo: f.k });
+      cred[f.k] = v; mudou.push(f.rotulo.replace(/ \(.*/, '') + (f.secreto ? '' : f.opcoes ? ' = ' + v : ''));
+    }
+    if (!mudou.length && !msg.length) return res.status(400).json({ erro: 'Nenhuma chave nova para salvar.' });
+    if (mudou.length) {
+      // testa ANTES de salvar: chave errada no ar = cliente sem conseguir pagar
+      const teste = juntarCred({ ...Object.fromEntries(Object.entries(novo.gateways).map(([g, v]) => [g, v.cred || {}])), [id]: cred })[id];
+      const falha = await testarComPrazo(id, teste);
+      if (falha && !req.body.forcar) return res.status(400).json({ erro: `${G.nome} recusou as chaves: ${falha}`, testeFalhou: true });
+      gw.cred = cred; msg.push('chaves trocadas (' + mudou.join(', ') + ')' + (falha ? ' — SALVO MESMO COM TESTE FALHANDO' : ''));
+    }
+  }
+  if (!msg.length) return res.status(400).json({ erro: 'Nada para mudar.' });
+  const erro = await salvarPainel(novo, req, 'gateway_alterado', `${G.nome}: ${msg.join(', ')} (painel)`);
+  if (erro) return res.status(400).json({ erro });
+  res.json(await estadoPagamentos(req));
+});
+app.post('/api/admin/gateways/:id/testar', exigeSessao, async (req, res) => {
+  const id = req.params.id; if (!GATEWAYS[id]) return res.status(404).json({ erro: 'Gateway desconhecido.' });
+  await configPainel(true);
+  const cred = juntarCred(Object.fromEntries(Object.entries(painelCfg.c.gateways || {}).map(([g, v]) => [g, v.cred || {}])))[id];
+  const falha = await testarComPrazo(id, cred);
+  res.json({ ok: !falha, erro: falha || null, modo: id === 'stripe' ? STRIPE_MODO : XPAG_ENV });
 });
 
 // Só no sandbox da XPag: simula a transferência paga/falhada/expirada (dispara o webhook real)

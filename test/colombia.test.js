@@ -25,6 +25,7 @@ globalThis.fetch = async (url, opt = {}) => {
     xp.cobrancas.set(b.external_id, { ...b, status: 'pending' });
     return json(200, r);
   }
+  if (url.startsWith('https://api.xpag.global/') && opt.headers?.['X-Client-Id'] === 'chave_ruim_123') return json(401, { ok: false, error: 'invalid credentials', error_code: 'unauthorized' });
   if (url.startsWith('https://api.xpag.global/consult-transaction')) {
     const c = xp.cobrancas.get(new URL(url).searchParams.get('external_id')) || [...xp.cobrancas.values()][0];
     return json(200, { ok: true, type: 'cashin', status: c.status, amount: c.amount, currency: 'COP', external_id: c.external_id });
@@ -252,4 +253,49 @@ test('admin desliga Nequi/Bre-B: some do checkout, nova cobrança é recusada, v
   // religa tudo
   await adm('nequi', true); await adm('breb', true);
   assert.deepEqual((await (await realFetch(B + '/config')).json()).metodos, ['nequi', 'breb', 'cartao']);
+});
+
+test('admin → Pagamentos: chave errada é recusada no teste; chave boa vale na hora; ordem e gateway; segredo nunca volta', async () => {
+  const login = await realFetch(B + '/api/admin/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ senha: 'x' }) });
+  const ck = login.headers.get('set-cookie').split(';')[0];
+  const post = (u, b) => realFetch(B + u, { method: 'POST', headers: { 'content-type': 'application/json', cookie: ck }, body: JSON.stringify(b) });
+  const est = async () => (await realFetch(B + '/api/admin/pagamentos', { headers: { cookie: ck } })).json();
+  assert.equal((await realFetch(B + '/api/admin/pagamentos')).status, 401);
+  let d = await est();
+  assert.deepEqual(d.gateways.map(g => g.id), ['xpag', 'stripe']);
+  const seg = d.gateways.find(g => g.id === 'xpag').campos.find(f => f.k === 'clientSecret');
+  assert.equal(seg.valor, '••••' + XSECRET.slice(-4)); assert.equal(seg.origem, 'servidor');
+  assert.ok(!JSON.stringify(d).includes(XSECRET) && !JSON.stringify(d).includes('sk_test_co') && !JSON.stringify(d).includes('whsec_co'));
+  // formato errado
+  let r = await post('/api/admin/gateways/stripe', { cred: { secretKey: 'abc' } });
+  assert.equal(r.status, 400); assert.match((await r.json()).erro, /formato/);
+  // XPag recusa a chave → não salva
+  r = await post('/api/admin/gateways/xpag', { cred: { clientId: 'chave_ruim_123', clientSecret: 'qualquer_coisa_1' } });
+  assert.equal(r.status, 400); const e = await r.json(); assert.ok(e.testeFalhou); assert.match(e.erro, /recusou/);
+  assert.equal((await est()).gateways.find(g => g.id === 'xpag').campos.find(f => f.k === 'clientId').valor, 'xpag_id_co');
+  // chave boa: testa, salva e a próxima cobrança já usa
+  r = await post('/api/admin/gateways/xpag', { cred: { clientId: 'xpag_id_novo', clientSecret: 'segredo_novo_123' } });
+  assert.equal(r.status, 200);
+  d = await r.json(); const cid = d.gateways.find(g => g.id === 'xpag').campos.find(f => f.k === 'clientId');
+  assert.equal(cid.valor, 'xpag_id_novo'); assert.equal(cid.origem, 'painel');
+  const n = xp.pedidos.length;
+  assert.ok((await (await iniciar({ email: 'chave.nova@gmail.com' })).json()).reference);
+  assert.equal(xp.pedidos.length, n + 1);
+  // volta às chaves do servidor
+  r = await post('/api/admin/gateways/xpag', { limpar: true }); assert.equal(r.status, 200);
+  assert.equal((await r.json()).gateways.find(g => g.id === 'xpag').campos.find(f => f.k === 'clientId').valor, 'xpag_id_co');
+  // ordem no checkout
+  r = await post('/api/admin/metodos/ordem', { ordem: ['cartao', 'nequi', 'breb'] }); assert.equal(r.status, 200);
+  assert.deepEqual((await (await realFetch(B + '/config')).json()).metodos, ['cartao', 'nequi', 'breb']);
+  assert.equal((await post('/api/admin/metodos/ordem', { ordem: ['cartao'] })).status, 400);
+  // gateway que não processa o método
+  assert.equal((await post('/api/admin/metodos', { id: 'cartao', gateway: 'xpag' })).status, 400);
+  // desligar o gateway Stripe tira o cartão; desligar também a XPag é bloqueado
+  r = await post('/api/admin/gateways/stripe', { ligado: false }); assert.equal(r.status, 200);
+  assert.deepEqual((await (await realFetch(B + '/config')).json()).metodos, ['nequi', 'breb']);
+  assert.equal((await post('/api/admin/gateways/xpag', { ligado: false })).status, 400);
+  await post('/api/admin/gateways/stripe', { ligado: true });
+  await post('/api/admin/metodos/ordem', { ordem: ['nequi', 'breb', 'cartao'] });
+  const h = (await est()).historico.map(x => x.mensagem).join(' | ');
+  assert.match(h, /XPag: chaves trocadas/); assert.ok(!h.includes('segredo_novo_123'));
 });
