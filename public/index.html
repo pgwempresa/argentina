@@ -2674,9 +2674,8 @@ window.goTo = function(s){
     const emailQuiz = getVal('q-email');
     const fe = document.getElementById('fEmail');
     if(emailQuiz && fe && !fe.value) fe.value = emailQuiz;
-    // o nome já foi digitado no quiz (dedicatória): não obrigar o cliente a escrever de novo
-    const nomeQuiz = getVal('q-mom-name'), fn = document.getElementById('fNome');
-    if(nomeQuiz && fn && !fn.value) fn.value = nomeQuiz.replace(/\s+/g, ' ').trim();
+    // NÃO puxar a dedicatória do quiz: ali escrevem "Abuelita Nayibe", "Tu abuela", "Chila", frases inteiras —
+    // quase nunca é o nome de quem paga (ver pedidos reais de 02–03/12)
 
     // Pagamento em curso continua visível se a pessoa voltar ao checkout
     if(!pollingInt){ mostra('paymentMethodCard', true); mostra('esperaDisplay', false); mostra('transfDisplay', false); }
