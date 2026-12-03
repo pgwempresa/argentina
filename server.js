@@ -101,7 +101,8 @@ const ID_OK   = v => /^[A-Za-z0-9_-]{6,120}$/.test(String(v || ''));
 function normalizarNome(v) {
   const n = String(v || '').normalize('NFC').replace(/\s+/g, ' ').trim();
   const partes = n.split(' ');
-  const ok = partes.length >= 2 && partes.every(p => /^[\p{L}][\p{L}'’-]+$/u.test(p)) && n.length <= 140;
+  // CO: basta um nome (a XPag preenche o pagador sozinha). AR: nome + sobrenome (a transferência é conciliada pelo titular)
+  const ok = partes.length >= (PAIS === 'AR' ? 2 : 1) && partes.every(p => /^[\p{L}][\p{L}'’.-]*$/u.test(p)) && n.replace(/[^\p{L}]/gu, '').length >= 2 && n.length <= 140;
   return ok ? n : null;
 }
 
@@ -697,7 +698,7 @@ app.post('/pagamento/iniciar', async (req, res) => {
     store.salvarIntent(intentId, { ...intent, resposta }).catch(e => log('[intent] erro', e.message)),
     ehXPag(metodo) && resposta.instrucao ? store.salvarReuso(assinatura, reference).catch(() => {}) : null,
     registrarLog('info', ehXPag(metodo) ? 'pagamento_gerado' : 'cartao_aberto', { ...resumoPedido(pedido), metodo, extras, origem_utm: b.utms?.utm_source, ip: clientIp(req),
-      mensagem: `Servidor ${Date.now() - t0} ms (${ehXPag(metodo) ? 'XPag ' + (resposta.instrucao?.metodo || METODO_XPAG[metodo]) : 'Stripe'} ${ms} ms)${resposta.aguardando ? ' · instrução ainda a caminho' : ''}${metodo === 'nequi' && resposta.instrucao && !resposta.instrucao.push ? ' · número sem Nequi: caiu para QR' : ''}` }),
+      mensagem: `Servidor ${Date.now() - t0} ms (${ehXPag(metodo) ? 'XPag ' + (resposta.instrucao?.metodo || METODO_XPAG[metodo]) : 'Stripe'} ${ms} ms)${resposta.aguardando ? ' · instrução ainda a caminho' : ''}` }),
   ]), 5000);
   res.json(resposta);
   // XPag: cobrança gerada = compra no Facebook + pendente na UTMify. Vai depois da resposta para o cliente não esperar.

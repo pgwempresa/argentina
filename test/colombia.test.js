@@ -108,6 +108,15 @@ test('pagamento igual que já foi pago → o próximo é um pedido novo', async 
   assert.notEqual(b.reference, a.reference);
 });
 
+test('Colômbia: basta o primeiro nome (como no quiz); número ou letra solta continua recusado', async () => {
+  const ok = await iniciar({ metodo: 'breb', celular: '', nome: 'Diana', email: 'so.nome@gmail.com' });
+  assert.equal(ok.status, 200);
+  for (const nome of ['', 'D', 'Diana 2']) {
+    const r = await iniciar({ metodo: 'breb', celular: '', nome, email: 'nome.ruim@gmail.com' });
+    assert.equal(r.status, 400);
+  }
+});
+
 test('Bre-B: llave, QR e validade de 15 min', async () => {
   const d = await (await iniciar({ metodo: 'breb', celular: '' })).json();
   assert.equal(xp.pedidos.at(-1).method, 'BREB');

@@ -1518,15 +1518,6 @@
                 </div>
               </div>
 
-              <!-- Footer — termos + recaptcha -->
-              <div class="kw-footer">
-                <article>
-                  <div style="margin-top:6px">
-                    <div>Este sitio está protegido por Google reCAPTCHA.</div>
-                    <a href="https://policies.google.com/privacy" target="_blank">Política de privacidad</a> y <a href="https://policies.google.com/terms" target="_blank">Condiciones del servicio</a>.
-                  </div>
-                </article>
-              </div>
 
             </div><!-- /kw-checkoutblock -->
 
@@ -2128,8 +2119,8 @@ const TXT = {
     confirmando: 'Confirmando el pago', naoFeche: 'No cierres esta página.', esperandoConf: 'Esperando la confirmación…',
     aguarda: 'Esperando tu pago… esta página se actualiza sola.',
     emailErr: 'Revisa tu correo: parece que no es correcto.', emailVazio: 'Escribe tu correo para recibir el libro.',
-    nomeVazio: 'Escribe tu nombre y apellido.', nomeNum: 'El nombre no puede tener números. Escribe tus datos reales, p. ej. María Rodríguez.',
-    nomeErr: 'Escribe tu nombre y apellido (al menos dos palabras), p. ej. María Rodríguez.',
+    nomeVazio: 'Escribe tu nombre.', nomeNum: 'El nombre no puede tener números. Escribe tu nombre, p. ej. María Rodríguez.',
+    nomeErr: 'Escribe tu nombre, p. ej. María Rodríguez.',
     cuitErr: 'Revisa el documento.', celErr: 'Escribe tu celular Nequi: 10 números, empieza por 3 (p. ej. 300 123 4567).',
     semRede: 'Sin conexión a internet. Revisa tu red e inténtalo de nuevo.',
     indisponivel: 'El pago no está disponible en este momento. Inténtalo de nuevo en unos minutos.',
@@ -2158,7 +2149,7 @@ const METODOS = {
     // Passos do app (ayuda.nequi.com.co): Bre-B → Envía plata con llaves → llave + valor → Seguir → Enviar
     titulo: 'Nequi', sub: 'Paga desde tu app Nequi con una llave Bre-B', btn: 'Pagar con Nequi',
     resTitulo: 'Paga en tu app Nequi', resSub: 'Copia la llave y envía el valor exacto desde Nequi. Tu pago ya está listo, no necesitas generar otro.',
-    passos: ['Toca <strong>Copiar</strong> en la llave de abajo.', 'En Nequi toca <strong>Bre-B</strong> → <strong>Envía plata con llaves</strong>. Pega la llave y escribe el <strong>valor exacto</strong>.', 'Toca <strong>Seguir</strong> y <strong>Enviar</strong>. Cuando se apruebe, te avisamos aquí y por correo.'],
+    passos: ['Toca <strong>Copiar</strong> en la llave de arriba.', 'En Nequi toca <strong>Bre-B</strong> → <strong>Envía plata con llaves</strong>. Pega la llave y escribe el <strong>valor exacto</strong>.', 'Toca <strong>Seguir</strong> y <strong>Enviar</strong>. Cuando se apruebe, te avisamos aquí y por correo.'],
   },
   breb: {
     titulo: 'Bre-B · cualquier banco', sub: 'Bancolombia, Davivienda, Daviplata, Nequi y más, con la llave Bre-B', btn: 'Pagar con Bre-B',
@@ -2181,7 +2172,7 @@ function getCheckoutNome(){ return (document.getElementById('fNome')?.value || '
 function getCuit(){ return soDig(document.getElementById('fCuit')?.value); }
 function getCel(){ let d = soDig(document.getElementById('fCel')?.value); if(d.length === 12 && d.startsWith('57')) d = d.slice(2); return d; }
 function celValido(d){ return /^3\d{9}$/.test(d); }
-function nomeValido(n){ const p = n.split(' '); return p.length >= 2 && p.every(x => /^[\p{L}][\p{L}'’-]+$/u.test(x)); }
+function nomeValido(n){ const p = n.split(' '); return p.length >= (PAIS === 'AR' ? 2 : 1) && p.every(x => /^[\p{L}][\p{L}'’.-]*$/u.test(x)) && n.replace(/[^\p{L}]/gu, '').length >= 2; }
 function cuitValido(v){
   const d = soDig(v); if(!/^\d{11}$/.test(d)) return false;
   const s = [5,4,3,2,7,6,5,4,3,2].reduce((a, p, i) => a + p * Number(d[i]), 0);
@@ -2683,6 +2674,9 @@ window.goTo = function(s){
     const emailQuiz = getVal('q-email');
     const fe = document.getElementById('fEmail');
     if(emailQuiz && fe && !fe.value) fe.value = emailQuiz;
+    // o nome já foi digitado no quiz (dedicatória): não obrigar o cliente a escrever de novo
+    const nomeQuiz = getVal('q-mom-name'), fn = document.getElementById('fNome');
+    if(nomeQuiz && fn && !fn.value) fn.value = nomeQuiz.replace(/\s+/g, ' ').trim();
 
     // Pagamento em curso continua visível se a pessoa voltar ao checkout
     if(!pollingInt){ mostra('paymentMethodCard', true); mostra('esperaDisplay', false); mostra('transfDisplay', false); }
