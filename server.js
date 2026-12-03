@@ -413,7 +413,7 @@ const UTMIFY_DE = {
   refunded: ['paid'], chargedback: ['paid', 'refunded'],
 };
 async function utmify(pedido, status) {
-  if (!UTMIFY_TOKEN) return;
+  if (!UTMIFY_TOKEN || ehTeste(pedido)) return;
   const p = (await store.get(pedido.id).catch(() => null)) || pedido;
   if (p.utmifyStatus === status || !UTMIFY_DE[status]?.includes(p.utmifyStatus)) return;
   const aprovadoEm = status === 'paid' ? new Date().toISOString() : p.utmifyAprovadoEm;
@@ -430,7 +430,10 @@ async function utmify(pedido, status) {
 // Regra do dono: VENDA GERADA = COMPRA NO FACEBOOK (Purchase no Pixel + API de Conversões, mesmo eventID, uma vez).
 // XPag: assim que a cobrança (Nequi / Bre-B / CVU) é gerada. Cartão: quando a Stripe aprova.
 // A UTMify recebe o status real: gerada = pendente (waiting_payment), confirmada = aprovada (paid).
+// Pedido de teste (e-mail do próprio domínio): passa por tudo, mas NÃO conta venda no Facebook nem na UTMify
+const ehTeste = p => /@tulibrito\.tech$/i.test(String(p?.email || ''));
 async function vendaGerada(pedido, req, origem, statusUtmify) {
+  if (ehTeste(pedido)) return registrarLog('info', 'teste', { ...resumoPedido(pedido), mensagem: `Pedido de teste (${statusUtmify}) — não enviado ao Facebook nem à UTMify` });
   const ja = (await store.get(pedido.id).catch(() => null)) || pedido;
   await comTimeout(enviarCompra(pedido, req), 6000);
   await comTimeout(utmify(pedido, statusUtmify), 9000);

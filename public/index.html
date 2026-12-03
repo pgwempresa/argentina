@@ -2154,10 +2154,11 @@ const METODOS = {
     passos: ['Abrí la app de tu banco o billetera y elegí <strong>Transferir</strong>.', 'Pegá el <strong>CVU</strong> y transferí el <strong>monto exacto</strong> desde una cuenta a tu nombre.', 'Listo: cuando se acredite, te avisamos acá y por correo.'],
   },
   nequi: {
-    // XPag (doc): Nequi paga por QR — o código EMV (code / copy_paste) que o cliente cola no app, ou a llave que vem dentro dele
-    titulo: 'Nequi', sub: 'Paga desde tu app Nequi con la llave o el código', btn: 'Pagar con Nequi',
-    resTitulo: 'Paga en tu app Nequi', resSub: 'Copia la llave o el código y pégalo en Nequi. Tu pago ya está listo, no necesitas generar otro.',
-    passos: ['Toca <strong>Copiar</strong> en la llave (o en el código) de abajo.', 'Abre <strong>Nequi</strong>, elige pagar con <strong>llave Bre-B</strong> o con <strong>código QR</strong>, pégalo y paga el <strong>valor exacto</strong>.', 'Listo: cuando se apruebe, te avisamos aquí y por correo. ¿Estás en el computador? Escanea el QR con Nequi.'],
+    // XPag: Nequi paga por QR + llave Bre-B (@…). No celular ninguém escaneia o próprio ecrã: o caminho é a llave.
+    // Passos do app (ayuda.nequi.com.co): Bre-B → Envía plata con llaves → llave + valor → Seguir → Enviar
+    titulo: 'Nequi', sub: 'Paga desde tu app Nequi con una llave Bre-B', btn: 'Pagar con Nequi',
+    resTitulo: 'Paga en tu app Nequi', resSub: 'Copia la llave y envía el valor exacto desde Nequi. Tu pago ya está listo, no necesitas generar otro.',
+    passos: ['Toca <strong>Copiar</strong> en la llave de abajo.', 'En Nequi toca <strong>Bre-B</strong> → <strong>Envía plata con llaves</strong>. Pega la llave y escribe el <strong>valor exacto</strong>.', 'Toca <strong>Seguir</strong> y <strong>Enviar</strong>. Cuando se apruebe, te avisamos aquí y por correo.'],
   },
   breb: {
     titulo: 'Bre-B · cualquier banco', sub: 'Bancolombia, Davivienda, Daviplata, Nequi y más, con la llave Bre-B', btn: 'Pagar con Bre-B',
@@ -2498,7 +2499,8 @@ function pintarInstrucao(instr){
   mostra('transfAliasWrap', !!instr.alias); document.getElementById('transfAlias').textContent = instr.alias || '';
   mostra('transfChaveWrap', !!instr.chave); document.getElementById('transfChave').textContent = instr.chave || '';
   // EMV inteiro (code / copy_paste da XPag): é o que o comprador cola no app — Nequi e Bre-B
-  mostra('transfCodigoWrap', !!instr.qr && pg.resMetodo !== 'transferencia'); document.getElementById('transfCodigo').textContent = instr.qr || '';
+  // código EMV só se não vier llave (no celular a llave é o caminho; o código gigante confunde)
+  mostra('transfCodigoWrap', !!instr.qr && !instr.chave && pg.resMetodo !== 'transferencia'); document.getElementById('transfCodigo').textContent = instr.qr || '';
   // CO (Nequi/Bre-B): o banco mostra o nome da conta da XPag (ex.: "Magen"), não "Tu Historia" —
   // avisamos antes para o cliente não achar que é golpe e desistir
   const avisoTitular = pg.resMetodo !== 'transferencia' && instr.titular
@@ -2542,6 +2544,7 @@ function copiarDado(id, btn){
 // Compra (Meta) quando a VENDA É GERADA (Nequi/Bre-B/CVU gerado ou cartão aprovado), uma vez por pedido.
 // O servidor envia a mesma compra pela API de Conversões com o mesmo eventID (a Meta conta uma vez).
 function dispararCompra(d, email){
+  if(/@tulibrito\.tech$/i.test(String(email || ''))) return; // teste interno: não conta compra no Facebook
   if(window._compras && window._compras[d.id]) return;
   (window._compras ||= {})[d.id] = 1;
   const moeda = srvCfg.moeda || 'ARS';
