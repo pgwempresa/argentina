@@ -484,6 +484,15 @@
     #sc-checkout .kw-col-main { max-width: 688px; margin-left: auto; margin-right: auto; }
 
     #sc-checkout .kw-banner-img { width: 100%; height: auto; display: block; border-radius: 6px; margin-bottom: 8px; }
+    /* Depois de gerar o pagamento: tela só de pagamento — sem bumps, sem formulário, sem métodos (não dá para gerar outro) */
+    #sc-checkout.pg-modo-pagar .kw-banner-txt, #sc-checkout.pg-modo-pagar .kw-prod-header, #sc-checkout.pg-modo-pagar #ckCampos,
+    #sc-checkout.pg-modo-pagar #rec-checkout, #sc-checkout.pg-modo-pagar .kw-ob, #sc-checkout.pg-modo-pagar #paymentMethodCard { display: none !important }
+    #sc-checkout.pg-bumps-travados .kw-ob { display: none !important }
+    #sc-checkout .pg-passo-final { display: none; text-align: center; margin-bottom: 6px }
+    #sc-checkout.pg-modo-pagar .pg-passo-final { display: block }
+    #sc-checkout .pg-passo-final .pg-pf-tag { display: inline-block; background: #E6F6EC; color: #0d4a38; font-weight: 700; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; border-radius: 999px; padding: 5px 12px }
+    #sc-checkout .pg-passo-final .pg-pf-pedido { margin-top: 8px; font-size: 13px; color: #6b7280 }
+    #sc-checkout.pg-modo-pagar #transfDisplay, #sc-checkout.pg-modo-pagar #esperaDisplay { margin-top: 4px !important }
     #sc-checkout .kw-banner-txt { border-radius: 10px; margin-bottom: 8px; padding: 22px 18px; text-align: center; background: linear-gradient(135deg,#FFF6E0 0%,#E6F6EC 100%); color: #0d4a38; font-family: var(--display) }
     #sc-checkout .kw-banner-txt span { display: block; font-size: 17px; font-weight: 600 }
     #sc-checkout .kw-banner-txt strong { display: block; font-size: 30px; font-weight: 800; line-height: 1.1; margin-top: 2px }
@@ -1365,6 +1374,10 @@
             <div class="kw-banner-txt"><span>Tu libro personalizado</span><strong>¡está casi listo!</strong></div>
 
             <div class="kw-checkoutblock">
+              <div class="pg-passo-final" id="pgPassoFinal">
+                <span class="pg-pf-tag">Último paso · Realiza tu pago</span>
+                <div class="pg-pf-pedido" id="pgPfPedido"></div>
+              </div>
 
               <div class="kw-prod-header">
                 <img class="kw-prod-thumb kw-prod-logo" src="/img/logo-tu-historia.webp?v=2" alt="Tu Historia" width="96" height="73" loading="lazy" decoding="async">
@@ -1375,7 +1388,7 @@
               </div>
 
               <!-- Campos — e-mail e nome completo (a transferência é conciliada pelo nome do titular) -->
-              <div style="margin-top:16px">
+              <div id="ckCampos" style="margin-top:16px">
                 <div class="kiwi-input">
                   <input class="kiwi-input-field" id="fEmail" type="email" placeholder=" " autocomplete="email">
                   <label class="kiwi-label">Correo electrónico</label>
@@ -1967,6 +1980,7 @@ document.querySelectorAll('.inp').forEach(el=>{el.addEventListener('input',()=>{
 //  PREÇO / ADDONS
 // ════════════════════════════════════════════
 function togAddon(a){
+  if(pagamentoTravado()) return;
   addons[a]=!addons[a];
   document.getElementById('addon-'+a).classList.toggle('sel',addons[a]);
   updateReceipts();
@@ -2191,6 +2205,7 @@ function reportarFalha(tipo, extra){
 
 // ── ORDER BUMPS ───────────────────────────────────────────────────────────────
 function toggleOb(){
+  if(pagamentoTravado()) return;
   obExtras = !obExtras;
   const check = document.getElementById('obCheck');
   check.classList.toggle('on', obExtras);
@@ -2199,6 +2214,7 @@ function toggleOb(){
   syncCheckoutReceipt();
 }
 function toggleObCartinha(){
+  if(pagamentoTravado()) return;
   obCartinha = !obCartinha;
   const check = document.getElementById('obCartinhaCheck');
   check.classList.toggle('on', obCartinha);
@@ -2445,8 +2461,8 @@ function mostrarInstrucao(metodo, total, instr, criadoEm){
   document.getElementById('resAguardaTxt').textContent = tx('aguarda');
   mostra('transfTrocar', metodosLigados().length > 1);
   mostra('transfDisplay', true);
+  modoPagar(true);
   pintarInstrucao(instr);
-  document.getElementById('transfDisplay').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 function pintarInstrucao(instr){
   const m = METODOS[pg.resMetodo] || METODOS.transferencia;
@@ -2550,7 +2566,7 @@ function dispararCompra(d, email){
 function mostrarAguardando(total){
   document.getElementById('esperaTotal').textContent = fmtMoeda(total);
   mostra('esperaAguarda', true); mostra('esperaFalhou', false);
-  mostra('paymentMethodCard', false); mostra('transfDisplay', false); mostra('esperaDisplay', true);
+  mostra('paymentMethodCard', false); mostra('transfDisplay', false); mostra('esperaDisplay', true); modoPagar(true);
   document.getElementById('esperaDisplay').scrollIntoView({behavior:'smooth',block:'start'});
 }
 function mostrarFalha(){
@@ -2568,8 +2584,21 @@ function mostrarFalha(){
   mostra('esperaFalhou', true);
 }
 function pararPedido(){ if(pollingInt){ clearInterval(pollingInt); pollingInt = null; } }
+// Pagamento gerado → "outra página": só as instruções de pagamento. Bumps ficam travados na sessão
+// (mudar o valor = outra cobrança). Volta à lista de métodos só por "Prefiero pagar de otra forma".
+function modoPagar(on){
+  const sc = document.getElementById('sc-checkout');
+  sc.classList.toggle('pg-modo-pagar', !!on);
+  if(on){
+    sc.classList.add('pg-bumps-travados');
+    const nome = (getVal('q-child-name') || '').trim();
+    document.getElementById('pgPfPedido').textContent = nome ? 'Pedido: libro personalizado de ' + nome : '';
+    const ov = document.getElementById('overlay'); if(ov) ov.scrollTop = 0; window.scrollTo(0, 0);
+  }
+}
+const pagamentoTravado = () => document.getElementById('sc-checkout').classList.contains('pg-bumps-travados');
 function voltarAoPagamento(){
-  pararPedido(); clearTimeout(pg.timerInstr); clearInterval(pg.timerExpira);
+  pararPedido(); clearTimeout(pg.timerInstr); clearInterval(pg.timerExpira); modoPagar(false);
   mostra('esperaDisplay', false); mostra('transfDisplay', false); mostra('paymentMethodCard', true);
 }
 // trocar = o cliente quer outro método: no AR vai direto para o cartão; na CO volta à lista
