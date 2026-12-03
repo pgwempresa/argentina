@@ -484,6 +484,9 @@
     #sc-checkout .kw-col-main { max-width: 688px; margin-left: auto; margin-right: auto; }
 
     #sc-checkout .kw-banner-img { width: 100%; height: auto; display: block; border-radius: 6px; margin-bottom: 8px; }
+    .btn-falta { opacity: .45; filter: grayscale(.6) }
+    .pisca-falta { animation: piscaFalta .5s ease 3; border-radius: 12px }
+    @keyframes piscaFalta { 50% { box-shadow: 0 0 0 3px #f87171 } }
     /* Depois de gerar o pagamento: tela só de pagamento — sem bumps, sem formulário, sem métodos (não dá para gerar outro) */
     #sc-checkout.pg-modo-pagar .kw-banner-txt, #sc-checkout.pg-modo-pagar .kw-prod-header, #sc-checkout.pg-modo-pagar #ckCampos,
     #sc-checkout.pg-modo-pagar #rec-checkout, #sc-checkout.pg-modo-pagar .kw-ob, #sc-checkout.pg-modo-pagar #paymentMethodCard { display: none !important }
@@ -1970,7 +1973,8 @@ function startLoading(){
 // ════════════════════════════════════════════
 function validate(){
   salvarQuiz();
-  const en=(id,ok)=>{const b=document.getElementById(id);if(b)b.disabled=!ok};
+  // botão "desligado" continua tocável: ao tocar, diz o que falta (o cliente leigo não percebe sozinho)
+  const en=(id,ok)=>{const b=document.getElementById(id);if(b){b.disabled=false;b.classList.toggle('btn-falta',!ok);b.setAttribute('aria-disabled',ok?'false':'true');const av=b.nextElementSibling;if(ok&&av&&av.classList.contains('aviso-falta'))av.textContent=''}};
   if(step===1)en('bn-1',!!(getVal('q-child-name')&&getVal('q-age')));
   if(step===8)en('btnCustomScenario',!!getVal('q-setting-custom'));
   if(step===10)en('bn-10',!!(getVal('q-email')&&isValidEmail(getVal('q-email'))&&getVal('q-mom-name')));
@@ -2158,19 +2162,19 @@ const METODOS = {
   transferencia: {
     titulo: 'Transferencia bancaria', sub: 'Desde tu banco, Mercado Pago, Ualá, Brubank… · CVU', btn: 'Generar datos para transferir',
     resTitulo: 'Transferí para terminar tu compra', resSub: 'Copiá los datos en la app de tu banco o billetera. Transferí el monto exacto.',
-    passos: ['Abrí la app de tu banco o billetera y elegí <strong>Transferir</strong>.', 'Pegá el <strong>CVU</strong> y transferí el <strong>monto exacto</strong> desde una cuenta a tu nombre.', 'Listo: cuando se acredite, te avisamos acá y por correo.'],
+    passos: ['Abrí la app de tu banco o billetera y elegí <strong>Transferir</strong>.', 'Pegá el <strong>CVU</strong> y transferí el <strong>monto exacto</strong> desde una cuenta a tu nombre.', 'Volvé a esta página: cuando se acredite, la confirmación aparece acá sola.'],
   },
   nequi: {
     // XPag: Nequi paga por QR + llave Bre-B (@…). No celular ninguém escaneia o próprio ecrã: o caminho é a llave.
     // Passos do app (ayuda.nequi.com.co): Bre-B → Envía plata con llaves → llave + valor → Seguir → Enviar
     titulo: 'Nequi', sub: 'Paga desde tu app Nequi con una llave Bre-B', btn: 'Pagar con Nequi',
     resTitulo: 'Paga en tu app Nequi', resSub: 'Copia la llave y envía el valor exacto desde Nequi. Tu pago ya está listo, no necesitas generar otro.',
-    passos: ['Toca <strong>Copiar</strong> en la llave de arriba.', 'En Nequi toca <strong>Bre-B</strong> → <strong>Envía plata con llaves</strong>. Pega la llave y escribe el <strong>valor exacto</strong>.', 'Toca <strong>Seguir</strong> y <strong>Enviar</strong>. Cuando se apruebe, te avisamos aquí y por correo.'],
+    passos: ['Toca <strong>Copiar</strong> en la llave de arriba.', 'En Nequi toca <strong>Bre-B</strong> → <strong>Envía plata con llaves</strong>. Pega la llave y escribe el <strong>valor exacto</strong>.', 'Toca <strong>Seguir</strong> y <strong>Enviar</strong>. Vuelve a esta página: la confirmación aparece aquí sola.'],
   },
   breb: {
     titulo: 'Bre-B · cualquier banco', sub: 'Bancolombia, Davivienda, Daviplata, Nequi y más, con la llave Bre-B', btn: 'Pagar con Bre-B',
     resTitulo: 'Paga con la llave Bre-B', resSub: 'Copia la llave en la app de tu banco o billetera y paga el valor exacto.',
-    passos: ['Abre la app de tu banco o billetera y busca <strong>Bre-B</strong> (enviar con llave).', 'Pega la <strong>llave</strong> y paga el <strong>valor exacto</strong>.', 'Listo: cuando se acredite, te avisamos aquí y por correo.'],
+    passos: ['Abre la app de tu banco o billetera y busca <strong>Bre-B</strong> (enviar con llave).', 'Pega la <strong>llave</strong> y paga el <strong>valor exacto</strong>.', 'Vuelve a esta página: cuando se acredite, la confirmación aparece aquí sola.'],
   },
   cartao: { titulo: 'Tarjeta de crédito o débito', sub: 'Visa, Mastercard, American Express', btn: 'Pagar' },
 };
@@ -2194,6 +2198,29 @@ function fotoCheckout(){
 }
 const centavos = v => Math.round(Number(v || 0) * 100);
 
+// ── E-mail com erro de digitação: "maria@gmial.com" → sugere "maria@gmail.com" (o livro é entregue por e-mail) ──
+const DOMINIOS_OK = ['gmail.com','hotmail.com','outlook.com','yahoo.com','yahoo.es','icloud.com','live.com','hotmail.es','outlook.es','msn.com','me.com','aol.com','yahoo.com.co','une.net.co'];
+function _dist(a, b){ const m = a.length, n = b.length; if(Math.abs(m - n) > 2) return 9; const d = Array.from({ length: m + 1 }, (_, i) => [i]); for(let j = 1; j <= n; j++) d[0][j] = j;
+  for(let i = 1; i <= m; i++) for(let j = 1; j <= n; j++) d[i][j] = Math.min(d[i-1][j] + 1, d[i][j-1] + 1, d[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1)); return d[m][n]; }
+function sugestaoEmail(v){
+  const e = String(v || '').trim().toLowerCase().replace(/\s+/g, ''); const i = e.lastIndexOf('@'); if(i < 1) return '';
+  let dom = e.slice(i + 1).replace(/\.(con|cmo|ocm|vom|xom|co m|comm|om)$/, '.com').replace(/,/g, '.');
+  if(!dom) return '';
+  if(DOMINIOS_OK.includes(dom)) return dom === e.slice(i + 1) ? '' : e.slice(0, i + 1) + dom;
+  let melhor = '', md = 9; for(const d of DOMINIOS_OK){ const x = _dist(dom, d); if(x < md){ md = x; melhor = d; } }
+  if(md <= 2 && !/\.(edu|gov|org)(\.|$)/.test(dom)) return e.slice(0, i + 1) + melhor;
+  if(!/\./.test(dom)){ const d = DOMINIOS_OK.find(x => x.startsWith(dom)); if(d) return e.slice(0, i + 1) + d; } // "maria@gmail"
+  return '';
+}
+function ligarSugestaoEmail(inputId){
+  const inp = document.getElementById(inputId); if(!inp) return;
+  const box = document.createElement('div'); box.className = 'email-sug'; box.style.cssText = 'display:none;font-size:13px;margin:-4px 0 10px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 10px;cursor:pointer';
+  inp.closest('.kiwi-input, .fld, div')?.insertAdjacentElement('afterend', box);
+  const ver = () => { const s = sugestaoEmail(inp.value); box.style.display = s ? 'block' : 'none'; if(s) box.innerHTML = '¿Quisiste decir <strong>' + s.replace(/[<>&]/g, '') + '</strong>? Toca aquí para corregir.'; box.dataset.s = s; };
+  box.addEventListener('click', ()=>{ inp.value = box.dataset.s; box.style.display = 'none'; inp.dispatchEvent(new Event('input', { bubbles: true })); });
+  inp.addEventListener('blur', ver); inp.addEventListener('input', ()=>{ if(box.style.display === 'block') ver(); });
+}
+document.addEventListener('DOMContentLoaded', ()=>{ ligarSugestaoEmail('q-email'); ligarSugestaoEmail('fEmail'); });
 function getCheckoutEmail(){ return (document.getElementById('fEmail')?.value || '').trim(); }
 function getCheckoutNome(){ return (document.getElementById('fNome')?.value || '').replace(/\s+/g, ' ').trim(); }
 function getCuit(){ return soDig(document.getElementById('fCuit')?.value); }
@@ -2760,6 +2787,7 @@ function irParaCheckout(){
 const _goToOrig = goTo;
 window.goTo = function(s){
   setTimeout(salvarQuiz, 0);
+  if(s !== 'loading' && s !== 'redirect') empurrarHistorico(s);
   const siteHeader = document.querySelector('.site-header');
   if(siteHeader) siteHeader.style.display = (s === 'checkout' || s === 'aprovado') ? 'none' : 'flex';
 
@@ -2798,6 +2826,42 @@ window.goTo = function(s){
   }
   _goToOrig(s);
 };
+
+// ── O que falta para continuar (toque num botão ainda incompleto) ─────────────
+function faltaNoPasso(id){
+  if(id === 'bn-1'){ if(!getVal('q-child-name')) return ['q-child-name', 'Escribe el nombre del niño o niña.']; if(!getVal('q-age')) return ['age-grid', 'Elige la edad tocando una de las opciones.']; }
+  if(id === 'bn-10'){ const e = getVal('q-email'); if(!e || !isValidEmail(e)) return ['q-email', e ? 'Revisa tu correo: ahí te llega el libro.' : 'Escribe tu correo: ahí te llega el libro.']; if(!getVal('q-mom-name')) return ['q-mom-name', 'Escribe tu nombre para la dedicatoria.']; }
+  if(id === 'btnCustomScenario' && !getVal('q-setting-custom')) return ['q-setting-custom', 'Escribe dónde quieres que pase el cuento.'];
+  return null;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('.btn-falta'); if(!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const f = faltaNoPasso(b.id); if(!f) return;
+  let aviso = b.nextElementSibling && b.nextElementSibling.classList.contains('aviso-falta') ? b.nextElementSibling : null;
+  if(!aviso){ aviso = document.createElement('div'); aviso.className = 'aviso-falta'; aviso.style.cssText = 'color:#b91c1c;font-size:14px;font-weight:600;text-align:center;margin:8px 0 0'; b.insertAdjacentElement('afterend', aviso); }
+  aviso.textContent = f[1];
+  const alvo = document.getElementById(f[0]);
+  if(alvo){ alvo.scrollIntoView({ behavior: 'smooth', block: 'center' }); if(alvo.focus && alvo.tagName !== 'DIV') alvo.focus(); alvo.classList.add('pisca-falta'); setTimeout(()=>alvo.classList.remove('pisca-falta'), 1600); }
+  clearTimeout(aviso._t); aviso._t = setTimeout(()=>{ aviso.textContent = ''; }, 4000);
+}, true);
+
+// ── BOTÃO VOLTAR do celular ──────────────────────────────────────────────────
+// Sem isto, o "voltar" do Android/iPhone fecha o site (volta ao Instagram) e o cliente perde tudo.
+// Cada passo entra no histórico; voltar = passo anterior. Na tela de pagamento o voltar não sai dela.
+let _navHist = false;
+function empurrarHistorico(s){
+  if(_navHist) return;
+  try{ const u = location.pathname + location.search; if(history.state && history.state.passo === s) return; history.pushState({ passo: s }, '', u); }catch(_){}
+}
+window.addEventListener('popstate', e => {
+  const sc = document.getElementById('sc-checkout');
+  if(sc && sc.classList.contains('pg-modo-pagar')){ try{ history.pushState({ passo: 'checkout' }, '', location.pathname + location.search); }catch(_){} if(pedidoId) urlPedido(pedidoId); return; } // pagando: fica
+  if(step === 'aprovado') return;
+  const alvo = e.state && e.state.passo;
+  if(alvo == null || alvo === 'loading' || alvo === 'redirect') return;
+  _navHist = true; try{ goTo(alvo); } finally { _navHist = false; }
+});
 
 // ── PROGRESSO DO QUIZ — guardado no aparelho a cada passo ─────────────────────
 // Recarregar, voltar do Instagram ou abrir de novo o site continua no mesmo passo, com tudo preenchido.

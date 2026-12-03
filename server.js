@@ -269,7 +269,8 @@ function confereXPag(pedido, d) {
   if (!pedido || !d) return 'sem_dados';
   if (d.external_id != null && String(d.external_id) !== pedido.reference) return 'external_id';
   if (d.currency != null && String(d.currency).toUpperCase() !== MOEDA) return 'currency';
-  if (d.amount != null && Math.abs(Number(d.amount) * 100 - pedido.amount) > 1) return 'amount';
+  // pagou a mais (arredondou para cima) libera; a menos não libera
+  if (d.amount != null && Number(d.amount) * 100 < pedido.amount - 1) return 'amount: pagou ' + Number(d.amount) + ' de ' + pedido.amount / 100;
   return null;
 }
 function confereStripe(pedido, pi) {
