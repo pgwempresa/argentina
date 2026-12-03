@@ -1437,15 +1437,6 @@
                   <div class="pg-nota">Transferí desde una cuenta <strong>a tu nombre</strong>: así acreditamos el pago automáticamente.</div>
                 </div>
 
-                <!-- CO · Nequi: celular que recebe a notificação -->
-                <div id="pgNequi" style="display:none">
-                  <div class="kiwi-input">
-                    <input class="kiwi-input-field" id="fCel" type="tel" inputmode="numeric" placeholder=" " autocomplete="tel-national" maxlength="16">
-                    <label class="kiwi-label">Celular Nequi</label>
-                  </div>
-                  <div class="pg-nota">Te llegará una <strong>notificación en tu app Nequi</strong> para aprobar el pago.</div>
-                </div>
-
                 <!-- Cartão: formulário seguro da Stripe -->
                 <div id="pgCartao" style="display:none">
                   <div class="pg-loading" id="pgLoading" style="display:none"><div class="kw-spin"></div> Cargando el pago seguro…</div>
@@ -1484,6 +1475,10 @@
                   <div id="transfChaveWrap" style="display:none">
                     <div class="kw-cc-label">Llave Bre-B</div>
                     <div class="kw-cc-box"><div class="kw-cc-text pg-mono" id="transfChave"></div><button type="button" class="pg-copiar" onclick="copiarDado('transfChave', this)" data-t="copiar">Copiar</button></div>
+                  </div>
+                  <div id="transfCodigoWrap" style="display:none">
+                    <div class="kw-cc-label">Código para pegar en la app</div>
+                    <div class="kw-cc-box"><div class="kw-cc-text pg-mono" id="transfCodigo" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div><button type="button" class="pg-copiar" onclick="copiarDado('transfCodigo', this)" data-t="copiar">Copiar</button></div>
                   </div>
                   <div id="transfMontoWrap">
                     <div class="kw-cc-label" data-t="montoLbl">Valor</div>
@@ -2159,13 +2154,10 @@ const METODOS = {
     passos: ['Abrí la app de tu banco o billetera y elegí <strong>Transferir</strong>.', 'Pegá el <strong>CVU</strong> y transferí el <strong>monto exacto</strong> desde una cuenta a tu nombre.', 'Listo: cuando se acredite, te avisamos acá y por correo.'],
   },
   nequi: {
-    titulo: 'Nequi', sub: 'Te llega una notificación a tu app Nequi para aprobar', btn: 'Pagar con Nequi',
-    resTitulo: 'Aprueba el pago en tu app Nequi', resSub: 'Te enviamos una solicitud de pago. Ábrela en Nequi y acéptala.',
-    passos: ['Abre la app <strong>Nequi</strong> en tu celular.', 'Toca la notificación de pago y <strong>acéptala</strong> (revisa también “Pagos pendientes”).', 'Listo: cuando se apruebe, te avisamos aquí y por correo.'],
-    // a XPag pode devolver QR + llave em vez da notificação. NÃO dizer que o número "não tem Nequi":
-    // o cliente acha que digitou errado e gera outro pagamento. No celular não dá para escanear o próprio ecrã → llave.
-    qrTitulo: 'Paga en Nequi con esta llave', qrSub: 'Copia la llave y pégala en tu app Nequi. Tu pago ya está listo, no necesitas generar otro.',
-    qrPassos: ['Toca <strong>Copiar</strong> en la llave de abajo.', 'Abre <strong>Nequi</strong>, toca <strong>Envía</strong> y elige <strong>llave Bre-B</strong>. Pega la llave y paga el <strong>valor exacto</strong>.', 'Listo: cuando se apruebe, te avisamos aquí y por correo. ¿Estás en el computador? Escanea el QR con Nequi.'],
+    // XPag (doc): Nequi paga por QR — o código EMV (code / copy_paste) que o cliente cola no app, ou a llave que vem dentro dele
+    titulo: 'Nequi', sub: 'Paga desde tu app Nequi con la llave o el código', btn: 'Pagar con Nequi',
+    resTitulo: 'Paga en tu app Nequi', resSub: 'Copia la llave o el código y pégalo en Nequi. Tu pago ya está listo, no necesitas generar otro.',
+    passos: ['Toca <strong>Copiar</strong> en la llave (o en el código) de abajo.', 'Abre <strong>Nequi</strong>, elige pagar con <strong>llave Bre-B</strong> o con <strong>código QR</strong>, pégalo y paga el <strong>valor exacto</strong>.', 'Listo: cuando se apruebe, te avisamos aquí y por correo. ¿Estás en el computador? Escanea el QR con Nequi.'],
   },
   breb: {
     titulo: 'Bre-B · cualquier banco', sub: 'Bancolombia, Davivienda, Daviplata, Nequi y más, con la llave Bre-B', btn: 'Pagar con Bre-B',
@@ -2258,7 +2250,7 @@ const SPIN = txt => `<div style="width:16px;height:16px;border:2px solid rgba(25
 
 // Tudo o que muda a cobrança (método, valor, cliente). Se mudar, abre-se outra tentativa.
 function assinaturaPedido(){
-  return JSON.stringify([pg.metodo, getCheckoutEmail().toLowerCase(), getCheckoutNome(), pg.metodo === 'transferencia' ? getCuit() : '', pg.metodo === 'nequi' ? getCel() : '', calcTotalCheckout(), hasDiscount, addons.colorir, addons.expressa, obExtras, obCartinha]);
+  return JSON.stringify([pg.metodo, getCheckoutEmail().toLowerCase(), getCheckoutNome(), pg.metodo === 'transferencia' ? getCuit() : '', calcTotalCheckout(), hasDiscount, addons.colorir, addons.expressa, obExtras, obCartinha]);
 }
 
 // ══════════════════════ PAGAMENTO ══════════════════════
@@ -2275,7 +2267,6 @@ function motivoDados(){
   if(/[0-9]/.test(nome)) return { txt: tx('nomeNum'), campo: 'fNome' };
   if(!nomeValido(nome)) return { txt: tx('nomeErr'), campo: 'fNome' };
   if(pg.metodo === 'transferencia' && getCuit() && !cuitValido(getCuit())) return { txt: tx('cuitErr'), campo: 'fCuit' };
-  if(pg.metodo === 'nequi' && !celValido(getCel())) return { txt: tx('celErr'), campo: 'fCel' };
   return null;
 }
 function btnPagar(estado){
@@ -2312,7 +2303,6 @@ function escolherMetodo(m){
   hideErroCheckout();
   metodosLigados().forEach(x => { const b = document.getElementById('m-' + x); if(b){ b.classList.toggle('sel', x === m); b.setAttribute('aria-checked', x === m); } });
   document.getElementById('pgTransf').style.display = m === 'transferencia' ? 'block' : 'none';
-  document.getElementById('pgNequi').style.display = m === 'nequi' ? 'block' : 'none';
   document.getElementById('pgCartao').style.display = m === 'cartao' ? 'block' : 'none';
   if(m === 'cartao') montarCartao(); else btnPagar('pronto');
 }
@@ -2377,7 +2367,7 @@ async function iniciarCobranca(tentativa){
   const r = await fetch('/pagamento/iniciar', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ intentId: pg.intencao.id, metodo: pg.metodo, email: getCheckoutEmail(), nome: getCheckoutNome(),
-      documento: pg.metodo === 'transferencia' ? getCuit() : '', celular: pg.metodo === 'nequi' ? getCel() : '',
+      documento: pg.metodo === 'transferencia' ? getCuit() : '', 
       quizData, utms: getUTMsFresh(), eventId: SESSION_EID, fbp: getFbp(), fbc: getFbc(),
       obExtras, obCartinha, addon_colorir: addons.colorir, addon_expressa: addons.expressa }),
   }).catch(()=>{ throw new Error(tx('semRede')); });
@@ -2469,10 +2459,9 @@ function mostrarInstrucao(metodo, total, instr, criadoEm){
 function pintarInstrucao(instr){
   const m = METODOS[pg.resMetodo] || METODOS.transferencia;
   const tem = instr && (instr.push || instr.cvu || instr.alias || instr.chave || instr.qr || instr.qrImg || instr.checkoutUrl);
-  const qrNequi = pg.resMetodo === 'nequi' && instr && !instr.push && (instr.qr || instr.qrImg);
-  document.getElementById('resTitulo').textContent = qrNequi ? m.qrTitulo : m.resTitulo;
-  document.getElementById('resSub').textContent = qrNequi ? m.qrSub : m.resSub;
-  document.getElementById('resPassos').innerHTML = (qrNequi ? m.qrPassos : m.passos || []).map((p, i) =>
+  document.getElementById('resTitulo').textContent = m.resTitulo;
+  document.getElementById('resSub').textContent = m.resSub;
+  document.getElementById('resPassos').innerHTML = (m.passos || []).map((p, i) =>
     `<div class="kw-pix-step"><div class="kw-pix-step-num">${i + 1}</div><div class="kw-pix-step-txt">${p}</div></div>`).join('');
   clearTimeout(pg.timerInstr);
   mostra('transfPreparando', !tem, 'flex');
@@ -2503,11 +2492,13 @@ function pintarInstrucao(instr){
       : pg.resMetodo === 'nequi' ? '¿Estás en el computador? Escanea este QR con la app Nequi.' : '';
   }
   // dados para copiar
-  const dados = instr.cvu || instr.alias || instr.chave;
+  const dados = instr.cvu || instr.alias || instr.chave || instr.qr;
   mostra('transfDados', !!dados);
   mostra('transfCvuWrap', !!instr.cvu); document.getElementById('transfCvu').textContent = instr.cvu || '';
   mostra('transfAliasWrap', !!instr.alias); document.getElementById('transfAlias').textContent = instr.alias || '';
   mostra('transfChaveWrap', !!instr.chave); document.getElementById('transfChave').textContent = instr.chave || '';
+  // EMV inteiro (code / copy_paste da XPag): é o que o comprador cola no app — Nequi e Bre-B
+  mostra('transfCodigoWrap', !!instr.qr && pg.resMetodo !== 'transferencia'); document.getElementById('transfCodigo').textContent = instr.qr || '';
   // CO (Nequi/Bre-B): o banco mostra o nome da conta da XPag (ex.: "Magen"), não "Tu Historia" —
   // avisamos antes para o cliente não achar que é golpe e desistir
   const avisoTitular = pg.resMetodo !== 'transferencia' && instr.titular

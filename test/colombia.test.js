@@ -19,8 +19,7 @@ globalThis.fetch = async (url, opt = {}) => {
     if (b.amount < 10000) return json(422, { ok: false, error: 'mínimo 10.000 COP', error_code: 'amount_below_min' });
     const rn = 'cop_' + crypto.randomBytes(4).toString('hex');
     let r = { ok: true, currency: 'COP', amount: b.amount, fee: 500, request_number: rn, transaction_id: rn, status: 'pending', transfer_type: 'QR', awaiting_instruction: false, method_requested: b.method };
-    if (b.method === 'NEQUI_PUSH' && !xp.semNequi) r = { ...r, method: 'NEQUI_PUSH', expire_minutes: 45 };
-    else if (b.method === 'NEQUI_PUSH') r = { ...r, method: 'NEQUI_QR', code: '00020101021226NEQUI', copy_paste: '00020101021226NEQUI', qr_url: 'https://quickchart.io/qr?x', expire_minutes: 45 };
+    if (b.method === 'NEQUI_QR') r = { ...r, method: 'NEQUI_QR', code: '00020101021226NEQUI', copy_paste: '00020101021226NEQUI', qr_url: 'https://quickchart.io/qr?x', expire_minutes: 45 };
     else r = { ...r, method: 'BREB', code: '00020101021226BREB', copy_paste: '00020101021226BREB', qr_url: 'https://quickchart.io/qr?y', breb_key: '@XPAG0000ABCDEF12', expire_minutes: 15,
       payee_data: { transferType: 'QR', qr: '00020101021226BREB', key: '@XPAG0000ABCDEF12' } };
     xp.cobrancas.set(b.external_id, { ...b, status: 'pending' });
@@ -66,24 +65,15 @@ test('/config: COP, métodos Nequi, Bre-B e cartão; preços em pesos colombiano
   assert.equal(c.precos.base, 23900);
 });
 
-test('Nequi: notificação no app do celular (NEQUI_PUSH), valor inteiro em COP, sem dados do pagador', async () => {
-  const d = await (await iniciar()).json();
+test('Nequi: cobrança por QR (NEQUI_QR, como manda a doc da XPag), valor inteiro em COP, sem celular obrigatório', async () => {
+  const d = await (await iniciar({ celular: '' })).json();
   assert.equal(d.total, 11900); // 23.900 − 12.000 ≈ R$ 20
-  assert.deepEqual(d.instrucao, { push: true, celular: '•••• 4567', expiraMin: 45, metodo: 'NEQUI_PUSH' });
   const b = xp.pedidos.at(-1);
-  assert.equal(b.currency, 'COP'); assert.equal(b.method, 'NEQUI_PUSH'); assert.equal(b.amount, 11900); assert.equal(b.phone, '3001234567');
+  assert.equal(b.currency, 'COP'); assert.equal(b.method, 'NEQUI_QR'); assert.equal(b.amount, 11900); assert.equal(b.phone, undefined);
   assert.equal(b.name, undefined); assert.equal(b.document, undefined);
+  assert.equal(d.instrucao.metodo, 'NEQUI_QR'); assert.equal(d.instrucao.qr, '00020101021226NEQUI');
   assert.ok(d.reference.startsWith('sh-co-'));
   assert.equal(b.webhook_url, 'https://co.example/webhooks/xpag');
-});
-
-test('Nequi: número sem Nequi → a XPag cai para QR e a página recebe o código', async () => {
-  xp.semNequi = true;
-  try {
-    const d = await (await iniciar({ celular: '3109876543' })).json();
-    assert.equal(d.instrucao.push, undefined);
-    assert.equal(d.instrucao.metodo, 'NEQUI_QR'); assert.equal(d.instrucao.qr, '00020101021226NEQUI');
-  } finally { xp.semNequi = false; }
 });
 
 test('cliente pede o MESMO pagamento de novo → recebe o que já está aberto (sem nova cobrança nem nova venda)', async () => {
@@ -116,15 +106,6 @@ test('pagamento igual que já foi pago → o próximo é um pedido novo', async 
   assert.equal(db().pedidos[a.reference].status, 'pago');
   const b = await (await iniciar(dados)).json();
   assert.notEqual(b.reference, a.reference);
-});
-
-test('Nequi: celular inválido não chega à XPag', async () => {
-  const n = xp.pedidos.length;
-  for (const celular of ['', '2001234567', '30012']) {
-    const r = await iniciar({ celular });
-    assert.equal(r.status, 400); assert.equal((await r.json()).code, 'CELULAR_INVALIDO');
-  }
-  assert.equal(xp.pedidos.length, n);
 });
 
 test('Bre-B: llave, QR e validade de 15 min', async () => {

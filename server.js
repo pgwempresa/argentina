@@ -46,7 +46,8 @@ const PAIS          = PAISES[String(env.PAIS || '').toUpperCase()] ? String(env.
 const CFG           = PAISES[PAIS];
 const MOEDA         = CFG.moeda;
 // método da página → method da XPag (cartão vai para a Stripe)
-const METODO_XPAG   = { transferencia: 'BANK_TRANSFER', nequi: 'NEQUI_PUSH', breb: 'BREB' };
+// CO: a doc da XPag diz que os dois trilhos pagam por QR (NEQUI_QR é o padrão; o push cai sempre no QR)
+const METODO_XPAG   = { transferencia: 'BANK_TRANSFER', nequi: 'NEQUI_QR', breb: 'BREB' };
 const ehXPag        = m => !!METODO_XPAG[m];
 const PIXEL_ID      = env.META_PIXEL_ID || '2140188446636514';  // Meta (tulibrito.tech)
 const META_TOKEN    = env.META_TOKEN || '';      // token da API de Conversões (opcional)
@@ -596,7 +597,7 @@ app.post('/pagamento/iniciar', async (req, res) => {
   const email = String(b.email || '').trim().toLowerCase();
   const nome = normalizarNome(b.nome);
   const documento = PAIS === 'AR' && metodo === 'transferencia' ? String(b.documento || '').replace(/\D/g, '') : '';
-  const celular = metodo === 'nequi' ? celularCO(b.celular) : null;
+  const celular = metodo === 'nequi' && b.celular ? celularCO(b.celular) : null; // opcional no QR (só identifica quem pagou)
   const intentId = String(b.intentId || '');
   const ctx = { metodo, email: corta(email), cliente: corta(b.nome), crianca: corta(quizData.child_name_full), total };
 
@@ -604,7 +605,6 @@ app.post('/pagamento/iniciar', async (req, res) => {
   if (!isEmail(email)) { await registrarFalha(req, 'email_invalido', { ...ctx, mensagem: 'E-mail inválido (servidor)' }); return res.status(400).json({ code: 'EMAIL_INVALIDO', erro: MSG.email }); }
   if (!nome) { await registrarFalha(req, 'nome_invalido', { ...ctx, mensagem: 'Nome e apelido inválidos (servidor)' }); return res.status(400).json({ code: 'NOME_INVALIDO', erro: MSG.nome }); }
   if (metodo === 'transferencia' && documento && !cuitValido(documento)) return res.status(400).json({ code: 'CUIT_INVALIDO', erro: MSG.cuit });
-  if (metodo === 'nequi' && !celular) return res.status(400).json({ code: 'CELULAR_INVALIDO', erro: MSG.celular });
   if (ehXPag(metodo) && !TEM_XPAG) { await registrarFalha(req, 'sem_chave', { ...ctx, mensagem: 'XPAG_CLIENT_ID / XPAG_CLIENT_SECRET não configuradas' }); return res.status(503).json({ erro: MSG.indisponivel }); }
   if (metodo === 'cartao' && !TEM_STRIPE) { await registrarFalha(req, 'sem_chave', { ...ctx, mensagem: 'STRIPE_SECRET_KEY / STRIPE_PUBLISHABLE_KEY não configuradas' }); return res.status(503).json({ erro: MSG.indisponivel }); }
 
@@ -644,7 +644,7 @@ app.post('/pagamento/iniciar', async (req, res) => {
         const r = await xpag.cashin({
           currency: MOEDA, method: METODO_XPAG[metodo], amount: total,
           // AR: a transferência é conciliada pelo nome do titular (e o CUIT, se vier).
-          // CO: a XPag preenche os dados do pagador sozinha; o Nequi só precisa do celular.
+          // CO: a XPag preenche os dados do pagador sozinha; nem o celular é obrigatório (pagamento por QR).
           ...(PAIS === 'AR' ? { name: nome } : {}),
           ...(documento ? { document: documento, document_type: 'CUIT' } : {}),
           ...(celular ? { phone: celular } : {}),
