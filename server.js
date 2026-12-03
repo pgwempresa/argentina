@@ -590,7 +590,8 @@ const MSG = PAIS === 'CO' ? {
 // ─────────────────────────── Pagamento ───────────────────────────
 // Uma tentativa (intentId) = um pedido. Repetir o mesmo intentId (rede caiu, cliente clicou duas vezes)
 // devolve a mesma cobrança: a XPag pelo mesmo external_id e a Stripe pela mesma Idempotency-Key.
-app.post('/pagamento/iniciar', async (req, res) => {
+app.post('/pagamento/iniciar', iniciarPagamento);
+async function iniciarPagamento(req, res) {
   const t0 = Date.now();
   const b = req.body || {};
   const metodo = CFG.metodos.includes(b.metodo) ? b.metodo : null;
@@ -639,6 +640,14 @@ app.post('/pagamento/iniciar', async (req, res) => {
     ...flags, quizData, utms: b.utms || {}, fbp: b.fbp || null, fbc: b.fbc || null, criadoEm: new Date().toISOString(),
     ip: clientIp(req) || null, ua: corta(req.get('user-agent'), 300) || null, pagina: corta(req.get('referer'), 300) || null,
   };
+  // Renovação (venceu / trocou de método): é a MESMA venda — herda o que já foi contado no Facebook e na UTMify
+  const anterior = ID_OK(String(b.renovaDe || '')) ? await store.get(b.renovaDe).catch(() => null) : null;
+  if (anterior && anterior.email === email && anterior.status !== 'pago') {
+    Object.assign(pedido, {
+      renovadoDe: anterior.id, utmifyId: anterior.utmifyId || anterior.id, utmifyCriadoEm: anterior.utmifyCriadoEm || anterior.criadoEm,
+      utmifyStatus: anterior.utmifyStatus, metaEnviado: anterior.metaEnviado, vendaGeradaLog: anterior.vendaGeradaLog,
+    });
+  }
   const descricao = `${PRODUTO.nome} — pedido ${reference}`;
   let resposta; const tP = Date.now();
 
@@ -666,7 +675,7 @@ app.post('/pagamento/iniciar', async (req, res) => {
         if (instrucao) instrucao.metodo = usado;
         if (instrucao?.expiraMin) pedido.expiraEm = new Date(Date.now() + instrucao.expiraMin * 60e3).toISOString();
         pedido.instrucao = instrucao || undefined;
-        resposta = { reference, metodo, total, instrucao: instrucao || null, aguardando: !instrucao };
+        resposta = { reference, metodo, total, instrucao: instrucao || null, aguardando: !instrucao, ...(pedido.renovadoDe ? { renovado: true } : {}) };
       } else {
         const pi = await stripe.criarPaymentIntent({
           amount, currency: MOEDA.toLowerCase(), payment_method_types: ['card'],
@@ -674,7 +683,7 @@ app.post('/pagamento/iniciar', async (req, res) => {
           metadata: { reference, site: 'tu-historia-' + PAIS.toLowerCase() },
         }, 'pi-' + reference);
         pedido.stripePi = pi.id;
-        resposta = { reference, metodo, total, clientSecret: pi.client_secret };
+        resposta = { reference, metodo, total, clientSecret: pi.client_secret, ...(pedido.renovadoDe ? { renovado: true } : {}) };
       }
       break;
     } catch (e) {
@@ -698,12 +707,46 @@ app.post('/pagamento/iniciar', async (req, res) => {
     store.salvarIntent(intentId, { ...intent, resposta }).catch(e => log('[intent] erro', e.message)),
     ehXPag(metodo) && resposta.instrucao ? store.salvarReuso(assinatura, reference).catch(() => {}) : null,
     registrarLog('info', ehXPag(metodo) ? 'pagamento_gerado' : 'cartao_aberto', { ...resumoPedido(pedido), metodo, extras, origem_utm: b.utms?.utm_source, ip: clientIp(req),
-      mensagem: `Servidor ${Date.now() - t0} ms (${ehXPag(metodo) ? 'XPag ' + (resposta.instrucao?.metodo || METODO_XPAG[metodo]) : 'Stripe'} ${ms} ms)${resposta.aguardando ? ' · instrução ainda a caminho' : ''}` }),
+      mensagem: `${pedido.renovadoDe ? 'Renovação de ' + pedido.renovadoDe + ' (mesma venda) · ' : ''}Servidor ${Date.now() - t0} ms (${ehXPag(metodo) ? 'XPag ' + (resposta.instrucao?.metodo || METODO_XPAG[metodo]) : 'Stripe'} ${ms} ms)${resposta.aguardando ? ' · instrução ainda a caminho' : ''}` }),
   ]), 5000);
   res.json(resposta);
   // XPag: cobrança gerada = compra no Facebook + pendente na UTMify. Vai depois da resposta para o cliente não esperar.
   // Cartão só conta quando a Stripe aprova (registrarStatus → approved).
   if (ehXPag(metodo)) vendaGerada(pedido, req, 'gerado', 'waiting_payment').catch(e => log('[venda gerada] erro', e.message));
+}
+
+// Pagamento em curso, pelo número do pedido (vai na URL da página: ?pedido=…). Serve para a página voltar
+// à tela de pagamento depois de recarregar, voltar do app do banco ou abrir o link noutro navegador.
+// Sem dados pessoais: só o que aparece na própria tela de pagamento.
+app.get('/pagamento/:ref', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const ref = req.params.ref;
+  if (!ID_OK(ref)) return res.status(404).json({ status: 'not_found' });
+  const p = await store.get(ref).catch(() => null);
+  if (!p) return res.status(404).json({ status: 'not_found' });
+  const vencido = p.status === 'expired' || p.status === 'rejected' || (p.expiraEm && Date.parse(p.expiraEm) < Date.now());
+  const status = p.status === 'pago' ? 'approved' : vencido ? 'expired' : 'pending';
+  const [u, dom] = String(p.email || '').split('@');
+  res.json({ reference: p.id, metodo: p.metodo, total: p.total, status, instrucao: status === 'pending' ? p.instrucao || null : null,
+    criadoEm: p.criadoEm, emailMasc: u && dom ? u.slice(0, 2) + '•••@' + dom : '' });
+});
+
+// Gera de novo um pagamento vencido (ou noutro método XPag) com os dados guardados do pedido — o cliente não refaz o quiz.
+// Continua a MESMA venda: não conta outra compra no Facebook nem outro pedido na UTMify (ver renovaDe).
+app.post('/pagamento/:ref/renovar', async (req, res) => {
+  const ref = req.params.ref;
+  const p = ID_OK(ref) ? await store.get(ref).catch(() => null) : null;
+  if (!p) return res.status(404).json({ erro: MSG.geral });
+  if (p.status === 'pago') return res.json({ reference: p.id, status: 'approved' });
+  const metodo = CFG.metodos.includes(req.body?.metodo) && ehXPag(req.body.metodo) ? req.body.metodo : p.metodo;
+  if (!ehXPag(metodo)) return res.status(400).json({ erro: MSG.geral });
+  const intentId = /^[A-Za-z0-9_-]{8,80}$/.test(String(req.body?.intentId || '')) ? req.body.intentId : 'renova_' + crypto.randomUUID();
+  req.body = {
+    intentId, metodo, email: p.email, nome: p.nome, documento: p.documento, celular: p.celular, renovaDe: p.id,
+    quizData: p.quizData, utms: p.utms, fbp: p.fbp, fbc: p.fbc,
+    obExtras: p.obExtras, obCartinha: p.obCartinha, addon_colorir: p.addon_colorir, addon_expressa: p.addon_expressa,
+  };
+  return iniciarPagamento(req, res);
 });
 
 // Falhas detetadas na própria página. Lista fechada de campos.

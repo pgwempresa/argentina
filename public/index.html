@@ -1512,7 +1512,7 @@
                 </div>
                 <div class="kw-falhou" id="transfFalhou" style="display:none">
                   <div class="kw-falhou-txt" id="transfFalhouTxt"></div>
-                  <button class="kw-pay-btn" onclick="tentarDeNovo()" data-t="gerarNovo">Generar un pago nuevo</button>
+                  <button class="kw-pay-btn" id="btnRenovar" onclick="renovarPagamento()" data-t="gerarNovo">Generar un pago nuevo</button>
                 </div>
                 <button type="button" class="kw-link-btn" id="transfTrocar" onclick="tentarDeNovo(true)" data-t="trocar">Prefiero pagar de otra forma</button>
               </div>
@@ -2176,9 +2176,20 @@ const ehXPag = m => m === 'transferencia' || m === 'nequi' || m === 'breb';
 
 const soDig = v => String(v||'').replace(/\D/g,'');
 const novoId = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
-const ssSet = (k, v) => { try{ sessionStorage.setItem(k, JSON.stringify(v)); }catch(_){} };
-const ssGet = k => { try{ return JSON.parse(sessionStorage.getItem(k) || 'null'); }catch(_){ return null; } };
-const ssDel = k => { try{ sessionStorage.removeItem(k); }catch(_){} };
+// Pagamento em curso fica guardado no APARELHO (localStorage), não só na aba: no celular a aba é recarregada
+// ao voltar do app do banco / Nequi e o navegador do Instagram/Facebook perde o sessionStorage.
+const _arm = (()=>{ try{ localStorage.setItem('_t', '1'); localStorage.removeItem('_t'); return localStorage; }catch(_){ try{ return sessionStorage; }catch(__){ return null; } } })();
+const ssSet = (k, v) => { try{ _arm.setItem(k, JSON.stringify(v)); }catch(_){} };
+const ssGet = k => { try{ return JSON.parse(_arm.getItem(k) || 'null'); }catch(_){ return null; } };
+const ssDel = k => { try{ _arm.removeItem(k); }catch(_){} };
+// número do pedido na URL (?pedido=…): recarregar ou abrir noutro navegador volta à tela de pagamento
+function urlPedido(ref){
+  try{ const u = new URL(location.href); if(ref) u.searchParams.set('pedido', ref); else u.searchParams.delete('pedido'); history.replaceState(null, '', u.pathname + u.search); }catch(_){}
+}
+// tudo o que é preciso para refazer o pagamento sem repetir o quiz
+function fotoCheckout(){
+  return { nome: getCheckoutNome(), obExtras, obCartinha, addons: { ...addons }, hasDiscount, quiz: pg.ultimoQuiz || null };
+}
 const centavos = v => Math.round(Number(v || 0) * 100);
 
 function getCheckoutEmail(){ return (document.getElementById('fEmail')?.value || '').trim(); }
@@ -2369,14 +2380,15 @@ async function montarCartao(){
 async function iniciarCobranca(tentativa){
   const ass = assinaturaPedido();
   if(!pg.intencao || pg.intencao.assinatura !== ass) pg.intencao = { id: novoId(), assinatura: ass };
-  const quizData = getQuizData();
+  // depois de recarregar a página o quiz não está no ecrã: usa o que foi guardado no pedido
+  const quizData = getVal('q-child-name') || !pg.quizSalvo ? getQuizData() : { ...pg.quizSalvo };
   quizData.email = getCheckoutEmail(); quizData.email_quiz = getVal('q-email'); quizData.event_id = SESSION_EID;
   quizData.addon_cartinha_noel = obCartinha ? 'Sim' : 'Não';
   const r = await fetch('/pagamento/iniciar', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ intentId: pg.intencao.id, metodo: pg.metodo, email: getCheckoutEmail(), nome: getCheckoutNome(),
       documento: pg.metodo === 'transferencia' ? getCuit() : '', 
-      quizData, utms: getUTMsFresh(), eventId: SESSION_EID, fbp: getFbp(), fbc: getFbc(),
+      quizData, utms: getUTMsFresh(), eventId: SESSION_EID, fbp: getFbp(), fbc: getFbc(), renovaDe: pg.renovaDe || '',
       obExtras, obCartinha, addon_colorir: addons.colorir, addon_expressa: addons.expressa }),
   }).catch(()=>{ throw new Error(tx('semRede')); });
   const d = await r.json().catch(()=>({}));
@@ -2386,6 +2398,7 @@ async function iniciarCobranca(tentativa){
   if(d.code === 'CUIT_INVALIDO') marcarCampo('fCuit', true);
   if(d.code === 'CELULAR_INVALIDO') marcarCampo('fCel', true);
   if(!r.ok || !d.reference) throw new Error(d.erro || tx('indisponivel'));
+  pg.ultimoQuiz = quizData;
   return d;
 }
 
@@ -2402,14 +2415,7 @@ async function pagar(){
     btnPagar('pagando');
     try{
       const d = await iniciarCobranca();
-      pedidoId = d.reference;
-      // d.criadoEm vem quando o servidor reabriu um pagamento igual que ainda vale: o relógio continua de onde estava
-      const criado = Date.parse(d.criadoEm) || Date.now();
-      ssSet('sh_pg', { ref: d.reference, metodo: pg.metodo, email, total: d.total, instrucao: d.instrucao || null, em: criado });
-      mostrarInstrucao(pg.metodo, d.total, d.instrucao, criado);
-      dispararCompra({ id: d.reference, total: d.total }, email); // venda gerada = compra (regra do dono)
-      // AR: a transferência pode demorar; CO: Nequi/Bre-B vencem em minutos
-      startPolling(d.reference, email, pg.metodo === 'transferencia' ? 4000 : 3000, 60 * 60e3);
+      pagamentoGerado(d, pg.metodo, email);
     }catch(err){ showErroCheckout(err.message); }
     finally{ if(pg.estado === 'pagando') btnPagar('pronto'); }
     return;
@@ -2422,7 +2428,8 @@ async function pagar(){
     if(errForm){ btnPagar('pronto'); showErroCheckout(errForm.message || tx('cartaoRevisar')); return; }
     const d = await iniciarCobranca();
     pedidoId = d.reference;
-    ssSet('sh_pg', { ref: d.reference, metodo: 'cartao', email, total: d.total, em: Date.now() });
+    ssSet('sh_pg', { ref: d.reference, metodo: 'cartao', email, total: d.total, em: Date.now(), foto: fotoCheckout() });
+    urlPedido(d.reference); pg.renovaDe = null;
     const { error, paymentIntent } = await pg.stripe.confirmPayment({
       elements: pg.elements, clientSecret: d.clientSecret, redirect: 'if_required',
       confirmParams: {
@@ -2450,6 +2457,35 @@ async function pagar(){
   }
 }
 
+// Pagamento XPag gerado (novo, reaproveitado ou renovado): guarda, mostra a tela de pagamento e espera a confirmação
+function pagamentoGerado(d, metodo, email){
+  pedidoId = d.reference; pg.renovaDe = null;
+  // d.criadoEm vem quando o servidor reabriu um pagamento igual que ainda vale: o relógio continua de onde estava
+  const criado = Date.parse(d.criadoEm) || Date.now();
+  const antes = ssGet('sh_pg') || {};
+  ssSet('sh_pg', { ref: d.reference, metodo, email, total: d.total, instrucao: d.instrucao || null, em: criado, foto: d.renovado && antes.foto ? antes.foto : fotoCheckout() });
+  urlPedido(d.reference);
+  mostrarInstrucao(metodo, d.total, d.instrucao, criado);
+  if(!d.renovado) dispararCompra({ id: d.reference, total: d.total }, email); // venda gerada = compra (regra do dono); renovação é a mesma venda
+  // AR: a transferência pode demorar; CO: Nequi/Bre-B vencem em minutos
+  startPolling(d.reference, email, metodo === 'transferencia' ? 4000 : 3000, 6 * 3600e3);
+}
+// Venceu: gera outro com os dados guardados no servidor (mesma venda) — o cliente não refaz nada
+async function renovarPagamento(metodo){
+  const salvo = ssGet('sh_pg') || {};
+  const ref = salvo.ref || pedidoId; if(!ref) return tentarDeNovo();
+  const btn = document.getElementById('btnRenovar'); if(btn){ btn.disabled = true; btn.textContent = tx('preparando') || '…'; }
+  try{
+    const r = await fetch('/pagamento/' + encodeURIComponent(ref) + '/renovar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ metodo: metodo || salvo.metodo, intentId: novoId() }) });
+    const d = await r.json().catch(()=>({}));
+    if(d.status === 'approved') return irParaAprovado(salvo.email);
+    if(!r.ok || !d.reference) throw new Error(d.erro || tx('indisponivel'));
+    mostra('transfFalhou', false);
+    pagamentoGerado(d, d.metodo || metodo || salvo.metodo, salvo.email);
+  }catch(e){ document.getElementById('transfFalhouTxt').textContent = e.message; }
+  finally{ if(btn){ btn.disabled = false; btn.textContent = tx('gerarNovo'); } }
+}
+
 // ── Pagamento gerado na XPag: mostra CVU / notificação Nequi / llave Bre-B + QR ──
 const mostra = (id, sim, disp) => { const e = document.getElementById(id); if(e) e.style.display = sim ? (disp || 'block') : 'none'; };
 function mostrarInstrucao(metodo, total, instr, criadoEm){
@@ -2459,7 +2495,8 @@ function mostrarInstrucao(metodo, total, instr, criadoEm){
   document.getElementById('transfTotal').textContent = fmtMoeda(total);
   document.getElementById('transfMonto').textContent = String(Number(total) % 1 ? Number(total).toFixed(2).replace('.', ',') : Math.round(Number(total)));
   document.getElementById('resAguardaTxt').textContent = tx('aguarda');
-  mostra('transfTrocar', metodosLigados().length > 1);
+  // trocar de método precisa dos dados do quiz (nesta aba ou guardados no aparelho)
+  mostra('transfTrocar', metodosLigados().length > 1 && !!(getVal('q-child-name') || pg.quizSalvo));
   mostra('transfDisplay', true);
   modoPagar(true);
   pintarInstrucao(instr);
@@ -2572,8 +2609,9 @@ function mostrarAguardando(total){
 function mostrarFalha(){
   pararPedido(); clearInterval(pg.timerExpira);
   pg.intencao = null;
-  ssDel('sh_pg');
   if(document.getElementById('transfDisplay').style.display === 'block'){
+    // XPag venceu: o pedido continua guardado; o cliente gera outro pagamento sem refazer nada
+    ['transfDados', 'resQr', 'resExpira'].forEach(id => mostra(id, false));
     mostra('transfAguarda', false);
     document.getElementById('transfFalhouTxt').textContent = tx('venceu');
     mostra('transfFalhou', true);
@@ -2604,7 +2642,8 @@ function voltarAoPagamento(){
 // trocar = o cliente quer outro método: no AR vai direto para o cartão; na CO volta à lista
 function tentarDeNovo(trocar){
   const anterior = pg.resMetodo;
-  voltarAoPagamento(); pg.intencao = null; pedidoId = null; ssDel('sh_pg');
+  pg.renovaDe = pedidoId || (ssGet('sh_pg') || {}).ref || null; // o próximo pagamento é a mesma venda
+  voltarAoPagamento(); pg.intencao = null; pedidoId = null;
   if(trocar && PAIS === 'AR' && metodoLigado('cartao')) escolherMetodo('cartao');
   else if(trocar){ const outro = metodosLigados().find(x => x !== anterior); if(outro) escolherMetodo(outro); else atualizarPg(); }
   else atualizarPg();
@@ -2615,7 +2654,7 @@ function irParaAprovado(email, total){
   pararPedido(); clearInterval(pg.timerExpira);
   const salvo = ssGet('sh_pg');
   if(pedidoId) dispararCompra({ id: pedidoId, total: total || (salvo && salvo.ref === pedidoId ? salvo.total : calcTotalCheckout()) }, email);
-  ssDel('sh_pg');
+  ssDel('sh_pg'); urlPedido(null);
   document.getElementById('okEmail').textContent = email || tx('okEmail');
   goTo('aprovado');
 }
@@ -2649,13 +2688,14 @@ document.addEventListener('visibilitychange', ()=>{
 
 // Volta de uma confirmação fora da página (3D Secure com redirecionamento): ?retorno=cartao&ref=…
 // ou recarregou a página no meio de um pagamento XPag (comum no celular ao voltar do app do banco)
-function retomarPagamento(){
+async function retomarPagamento(){
   const q = new URLSearchParams(location.search);
-  const salvo = ssGet('sh_pg') || {};
+  let salvo = ssGet('sh_pg') || {};
+  // 3D Secure com redirecionamento: ?retorno=cartao&ref=…
   if(/^(cartao|pagamento)$/.test(q.get('retorno') || '') && q.get('ref')){
     const ref = q.get('ref');
-    history.replaceState(null, '', location.pathname);
-    pedidoId = ref;
+    urlPedido(ref); try{ const u = new URL(location.href); u.searchParams.delete('retorno'); u.searchParams.delete('ref'); history.replaceState(null, '', u.pathname + u.search); }catch(_){}
+    pedidoId = ref; restaurarFoto(salvo.ref === ref ? salvo.foto : null);
     pollingInt = pollingInt || -1; // impede que o goTo mostre o formulário
     goTo('checkout');
     mostrarAguardando(salvo.ref === ref ? salvo.total : calcTotalCheckout());
@@ -2663,14 +2703,41 @@ function retomarPagamento(){
     startPolling(ref, salvo.ref === ref ? salvo.email : '', 2500, 10 * 60e3);
     return;
   }
-  if(ehXPag(salvo.metodo) && salvo.ref && Date.now() - (salvo.em || 0) < 24 * 3600e3){
-    pedidoId = salvo.ref;
-    pollingInt = pollingInt || -1;
-    goTo('checkout');
-    pollingInt = null;
-    mostrarInstrucao(salvo.metodo, salvo.total, salvo.instrucao, salvo.em);
-    startPolling(salvo.ref, salvo.email, 4000, 60 * 60e3);
+  // pedido na URL e/ou guardado no aparelho → volta SEMPRE à tela de pagamento até pagar
+  const ref = q.get('pedido') || salvo.ref;
+  if(!ref || !/^[A-Za-z0-9_-]{6,120}$/.test(ref)) return;
+  let info = null;
+  try{ const r = await fetch('/pagamento/' + encodeURIComponent(ref), { cache: 'no-store' }); if(r.ok) info = await r.json(); }catch(_){}
+  if(!info && salvo.ref !== ref) return;                       // pedido desconhecido e nada guardado
+  if(salvo.ref !== ref){ salvo = { ref, metodo: info.metodo, total: info.total, em: Date.parse(info.criadoEm) || Date.now(), email: '' }; ssSet('sh_pg', salvo); } // grava também neste navegador
+  pedidoId = ref; restaurarFoto(salvo.foto);
+  pollingInt = pollingInt || -1; goTo('checkout'); pollingInt = null;
+  const status = info ? info.status : 'pending';
+  if(status === 'approved') return irParaAprovado(salvo.email || info?.emailMasc);
+  if(salvo.metodo === 'cartao' || info?.metodo === 'cartao'){
+    // cartão não concluído: volta ao formulário do cartão com tudo preenchido (bumps travados)
+    if(status === 'pending'){ pg.renovaDe = ref; pedidoId = null; document.getElementById('sc-checkout').classList.add('pg-bumps-travados'); escolherMetodo('cartao'); }
+    return;
   }
+  const metodo = info?.metodo || salvo.metodo;
+  const instr = info?.instrucao || salvo.instrucao;
+  mostrarInstrucao(metodo, info?.total || salvo.total, instr, Date.parse(info?.criadoEm) || salvo.em);
+  if(status === 'expired') return mostrarFalha();
+  urlPedido(ref);
+  startPolling(ref, salvo.email, 4000, 6 * 3600e3);
+}
+// devolve ao checkout o que o cliente tinha escolhido (nome, e-mail, bumps, quiz) — para trocar de método sem refazer nada
+function restaurarFoto(f){
+  const salvo = ssGet('sh_pg') || {};
+  const fe = document.getElementById('fEmail'); if(fe && !fe.value && salvo.email) fe.value = salvo.email;
+  if(!f) return;
+  const fn = document.getElementById('fNome'); if(fn && !fn.value && f.nome) fn.value = f.nome;
+  if(f.obExtras !== obExtras) toggleOb();
+  if(f.obCartinha !== obCartinha) toggleObCartinha();
+  if(f.addons) Object.assign(addons, f.addons);
+  if(typeof f.hasDiscount === 'boolean') hasDiscount = f.hasDiscount;
+  if(f.quiz){ pg.quizSalvo = f.quiz; pg.ultimoQuiz = f.quiz; }
+  try{ updateReceipts(); syncCheckoutReceipt(); }catch(_){}
 }
 
 // ── TRANSIÇÃO RÁPIDA PARA O CHECKOUT ──────────────────────────────────────────

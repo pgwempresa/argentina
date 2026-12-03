@@ -117,6 +117,38 @@ test('Colômbia: basta o primeiro nome (como no quiz); número ou letra solta co
   }
 });
 
+test('pedido na URL: /pagamento/:ref devolve a tela de pagamento sem dados pessoais', async () => {
+  const a = await (await iniciar({ metodo: 'breb', celular: '', email: 'url.pedido@gmail.com', nome: 'Rosa' })).json();
+  const d = await (await realFetch(B + '/pagamento/' + a.reference)).json();
+  assert.equal(d.status, 'pending'); assert.equal(d.metodo, 'breb'); assert.equal(d.instrucao.chave, a.instrucao.chave);
+  assert.equal(d.emailMasc, 'ur•••@gmail.com'); assert.equal(d.nome, undefined); assert.equal(d.quizData, undefined);
+  assert.equal((await realFetch(B + '/pagamento/sh-co-naoexiste')).status, 404);
+});
+
+test('renovar pagamento vencido: nova cobrança com os dados guardados, MESMA venda (sem outra compra nem outro pedido na UTMify)', async () => {
+  const a = await (await iniciar({ metodo: 'breb', celular: '', email: 'renova@gmail.com', nome: 'Lucía', obCartinha: true })).json();
+  await new Promise(r => setTimeout(r, 60));
+  const nX = xp.pedidos.length, nUt = ut.length;
+  const r = await realFetch(B + '/pagamento/' + a.reference + '/renovar', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ metodo: 'nequi', intentId: 'intent_' + crypto.randomUUID() }) });
+  const d = await r.json();
+  assert.equal(r.status, 200); assert.notEqual(d.reference, a.reference); assert.equal(d.renovado, true);
+  assert.equal(d.total, a.total);                    // mesmos bumps
+  assert.equal(xp.pedidos.length, nX + 1); assert.equal(xp.pedidos.at(-1).method, 'NEQUI_QR');
+  await new Promise(r => setTimeout(r, 60));
+  assert.equal(ut.length, nUt);                      // não mandou outro pendente
+  const novo = db().pedidos[d.reference];
+  assert.equal(novo.renovadoDe, a.reference); assert.equal(novo.utmifyId, a.reference);
+  assert.equal(novo.quizData.has_discount, 'Sim'); assert.equal(novo.nome, 'Lucía');
+  // pagou o renovado → a UTMify aprova o pedido ORIGINAL
+  const raw = JSON.stringify({ type: 'cashin', status: 'confirmed', amount: d.total, currency: 'COP', external_id: d.reference, e2e: 'E-renova', method: 'NEQUI' });
+  await realFetch(B + '/webhooks/xpag', { method: 'POST', headers: { 'content-type': 'application/json', 'X-Webhook-Signature': crypto.createHmac('sha256', XSECRET).update(raw).digest('hex') }, body: raw });
+  await new Promise(r => setTimeout(r, 60));
+  const ult = ut.at(-1);
+  assert.equal(ult.orderId, a.reference); assert.equal(ult.status, 'paid');
+  const p = await (await realFetch(B + '/pagamento/' + d.reference)).json();
+  assert.equal(p.status, 'approved');
+});
+
 test('Bre-B: llave, QR e validade de 15 min', async () => {
   const d = await (await iniciar({ metodo: 'breb', celular: '' })).json();
   assert.equal(xp.pedidos.at(-1).method, 'BREB');

@@ -23,11 +23,11 @@ export function vendaUtmify(p, o) {
   const u = p.utms || {};
   const s = v => (v == null || v === '' ? null : String(v).slice(0, 300));
   return {
-    orderId: p.id,
+    orderId: p.utmifyId || p.id, // renovação de um pagamento vencido continua a mesma venda
     platform: 'TuHistoria',
     paymentMethod: METODO[p.metodo] || 'pix',
     status: o.status,
-    createdAt: dataUtmify(p.criadoEm),
+    createdAt: dataUtmify(p.utmifyCriadoEm || p.criadoEm),
     approvedDate: o.status === 'waiting_payment' || o.status === 'refused' ? null : dataUtmify(o.aprovadoEm || p.utmifyAprovadoEm || new Date()),
     refundedAt: o.status === 'refunded' || o.status === 'chargedback' ? dataUtmify(o.estornadoEm || new Date()) : null,
     customer: {
