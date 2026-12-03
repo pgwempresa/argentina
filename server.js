@@ -49,6 +49,8 @@ const MOEDA         = CFG.moeda;
 // CO: a doc da XPag diz que os dois trilhos pagam por QR (NEQUI_QR é o padrão; o push cai sempre no QR)
 const METODO_XPAG   = { transferencia: 'BANK_TRANSFER', nequi: 'NEQUI_QR', breb: 'BREB' };
 const ehXPag        = m => !!METODO_XPAG[m];
+const NOME_METODO   = { transferencia: 'Transferência (CVU)', nequi: 'Nequi', breb: 'Bre-B', cartao: 'Cartão' };
+const GATEWAY       = m => (m === 'cartao' ? 'Stripe' : 'XPag');
 const PIXEL_ID      = env.META_PIXEL_ID || '2140188446636514';  // Meta (tulibrito.tech)
 const META_TOKEN    = env.META_TOKEN || '';      // token da API de Conversões (opcional)
 const UTMIFY_TOKEN  = env.UTMIFY_TOKEN || '';    // UTMify: credencial de API (Integrações → Webhooks → Credenciais de API)
@@ -125,6 +127,7 @@ function clientIp(req) {
 // Na Vercel: Upstash Redis. Local sem Redis: arquivo data/pedidos.json.
 //   pedido:<id>   JSON do pedido (id = reference 'sh-ar-…' / 'sh-co-…' = external_id na XPag = metadata.reference na Stripe)
 //   intent:<id>   tentativa de pagamento: dados e resposta (24 h)
+//   config:<PAIS> métodos de pagamento desligados no /admin
 //   reuso:<hash>  último pagamento XPag com os mesmos dados (1 h) — o cliente que pede de novo recebe o mesmo
 //   pi:<id>       PaymentIntent da Stripe → reference do pedido (30 dias)
 //   evt:<id>      eventos de webhook já processados (30 dias)
@@ -167,6 +170,8 @@ function redisStore() {
     async pendentes() { const [ids] = await cmd(['ZRANGE', 'pendentes', '0', '99', 'WITHSCORES']); return pares(ids); },
     async intent(id) { const [v] = await cmd(['GET', 'intent:' + id]); return v ? JSON.parse(v) : null; },
     async salvarIntent(id, i) { await cmd(['SET', 'intent:' + id, JSON.stringify(i), 'EX', String(86400)]); },
+    async config() { const [v] = await cmd(['GET', 'config:' + PAIS]); return v ? JSON.parse(v) : null; },
+    async salvarConfig(c) { await cmd(['SET', 'config:' + PAIS, JSON.stringify(c)]); },
     async reuso(hash) { const [v] = await cmd(['GET', 'reuso:' + hash]); return v || null; },
     async salvarReuso(hash, ref) { await cmd(['SET', 'reuso:' + hash, ref, 'EX', String(3600)]); },
     async eventoVisto(id) { const [v] = await cmd(['EXISTS', 'evt:' + id]); return v === 1; },
@@ -190,7 +195,7 @@ function arquivoStore() {
   const FILE = env.DATA_FILE || path.join(__dirname, 'data', 'pedidos.json');
   let db = {};
   try { db = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { /* primeiro arranque */ }
-  for (const k of ['pedidos', 'gerados', 'pagos', 'pendentes', 'intents', 'eventos', 'pis', 'reusos']) db[k] ||= {};
+  for (const k of ['pedidos', 'gerados', 'pagos', 'pendentes', 'intents', 'eventos', 'pis', 'reusos', 'config']) db[k] ||= {};
   for (const k of ['falhas', 'logs']) db[k] ||= [];
   const gravar = () => { fs.mkdirSync(path.dirname(FILE), { recursive: true }); fs.writeFileSync(FILE, JSON.stringify(db, null, 1)); };
   return {
@@ -214,6 +219,8 @@ function arquivoStore() {
     async pendentes() { return Object.entries(db.pendentes).map(([id, criado]) => ({ id, criado })); },
     async intent(id) { return db.intents[id] || null; },
     async salvarIntent(id, i) { db.intents[id] = i; gravar(); },
+    async config() { return db.config[PAIS] || null; },
+    async salvarConfig(c) { db.config[PAIS] = c; gravar(); },
     async reuso(hash) { const r = db.reusos[hash]; return r && r.ate > Date.now() ? r.ref : null; },
     async salvarReuso(hash, ref) {
       const agora = Date.now();
@@ -231,6 +238,20 @@ function arquivoStore() {
     async listar(lista) { return Object.entries(db[lista]).sort((a, b) => b[1] - a[1]).map(([id]) => db.pedidos[id]).filter(Boolean); },
   };
 }
+
+// ─────────────────────── Métodos ligados (/admin) ───────────────────────
+// Desligar um método no painel tira-o só das NOVAS cobranças (ex.: gateway fora do ar).
+// Pagamentos já gerados continuam valendo (webhook, consulta, tela de pagamento) até pagar ou vencer.
+let cacheMetodos = { em: 0, desligados: [] };
+async function metodosDesligados() {
+  if (Date.now() - cacheMetodos.em > 5000) {
+    const c = await comTimeout(store.config().catch(() => undefined), 3000);
+    cacheMetodos = { em: Date.now(), desligados: c === undefined ? cacheMetodos.desligados : (Array.isArray(c?.metodosDesligados) ? c.metodosDesligados : []) };
+  }
+  return cacheMetodos.desligados;
+}
+const temChaves = m => (m === 'cartao' ? TEM_STRIPE : TEM_XPAG);
+async function metodosVenda() { const off = await metodosDesligados(); return CFG.metodos.filter(m => !off.includes(m)); }
 
 // ─────────────────────────── Logs ───────────────────────────
 // nivel: erro | aviso | sucesso | info
@@ -558,13 +579,14 @@ app.post(['/webhooks/stripe', '/webhook/stripe'], express.raw({ type: '*/*', lim
 
 app.use(express.json({ limit: '200kb' }));
 
-app.get('/config', (req, res) => {
+app.get('/config', async (req, res) => {
+  const ligados = await metodosVenda();
   res.set('Cache-Control', 'no-store');
   res.json({
     produto: PRODUTO, moeda: MOEDA, pais: PAIS,
     precos: PRECOS, orderBump: ORDER_BUMP, orderBumpCartinha: ORDER_BUMP_CARTINHA,
     pixelId: PIXEL_ID,
-    metodos: CFG.metodos.filter(m => m === 'cartao' ? TEM_STRIPE : TEM_XPAG),
+    metodos: ligados.filter(temChaves),
     stripe: TEM_STRIPE ? { pk: STRIPE_PK } : null,
   });
 });
@@ -595,7 +617,7 @@ app.post('/pagamento/iniciar', iniciarPagamento);
 async function iniciarPagamento(req, res) {
   const t0 = Date.now();
   const b = req.body || {};
-  const metodo = CFG.metodos.includes(b.metodo) ? b.metodo : null;
+  const metodo = (await metodosVenda()).includes(b.metodo) ? b.metodo : null;
   const quizData = typeof b.quizData === 'object' && b.quizData ? b.quizData : {};
   const flags = { obExtras: !!b.obExtras, obCartinha: !!b.obCartinha, addon_colorir: !!b.addon_colorir, addon_expressa: !!b.addon_expressa };
   const amount = calcularTotalGr({ quizData, ...flags });
@@ -739,7 +761,10 @@ app.post('/pagamento/:ref/renovar', async (req, res) => {
   const p = ID_OK(ref) ? await store.get(ref).catch(() => null) : null;
   if (!p) return res.status(404).json({ erro: MSG.geral });
   if (p.status === 'pago') return res.json({ reference: p.id, status: 'approved' });
-  const metodo = CFG.metodos.includes(req.body?.metodo) && ehXPag(req.body.metodo) ? req.body.metodo : p.metodo;
+  const ligados = await metodosVenda();
+  const metodo = ligados.includes(req.body?.metodo) && ehXPag(req.body.metodo) ? req.body.metodo : p.metodo;
+  // método desligado agora: a página leva o cliente para outro método (mesma venda)
+  if (!ligados.includes(metodo)) return res.status(409).json({ code: 'METODO_DESLIGADO', erro: MSG.geral });
   if (!ehXPag(metodo)) return res.status(400).json({ erro: MSG.geral });
   const intentId = /^[A-Za-z0-9_-]{8,80}$/.test(String(req.body?.intentId || '')) ? req.body.intentId : 'renova_' + crypto.randomUUID();
   req.body = {
@@ -900,6 +925,26 @@ app.get('/api/admin/pedidos', exigeSessao, async (req, res) => {
     log('[admin] erro', e.message);
     res.status(500).json({ erro: 'Erro ao carregar os pedidos: ' + e.message });
   }
+});
+
+// Ligar/desligar métodos de pagamento (vale em segundos para novos clientes)
+async function listaMetodos() {
+  const off = await metodosDesligados();
+  return CFG.metodos.map(m => ({ id: m, nome: NOME_METODO[m] || m, gateway: GATEWAY(m), ligado: !off.includes(m), configurado: temChaves(m) }));
+}
+app.get('/api/admin/metodos', exigeSessao, async (req, res) => res.json({ metodos: await listaMetodos() }));
+app.post('/api/admin/metodos', exigeSessao, async (req, res) => {
+  const id = String(req.body?.id || ''), ligado = !!req.body?.ligado;
+  if (!CFG.metodos.includes(id)) return res.status(400).json({ erro: 'Método desconhecido.' });
+  cacheMetodos.em = 0;
+  const off = new Set(await metodosDesligados());
+  if (ligado) off.delete(id); else off.add(id);
+  if (!CFG.metodos.some(m => !off.has(m) && temChaves(m))) return res.status(400).json({ erro: 'Deixe pelo menos um método ligado — senão ninguém consegue pagar.' });
+  try { await store.salvarConfig({ metodosDesligados: [...off], alteradoEm: new Date().toISOString() }); }
+  catch (e) { return res.status(500).json({ erro: 'Não consegui salvar: ' + e.message }); }
+  cacheMetodos = { em: Date.now(), desligados: [...off] };
+  await registrarLog('aviso', 'metodo_alterado', { metodo: id, mensagem: `${NOME_METODO[id] || id} (${GATEWAY(id)}) ${ligado ? 'LIGADO' : 'DESLIGADO'} no painel`, ip: clientIp(req) });
+  res.json({ metodos: await listaMetodos() });
 });
 
 // Só no sandbox da XPag: simula a transferência paga/falhada/expirada (dispara o webhook real)

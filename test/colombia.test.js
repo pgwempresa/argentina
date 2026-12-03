@@ -227,3 +227,29 @@ test('cartão: só conta como venda quando a Stripe aprova (não ao abrir o paga
   assert.equal(v.status, 'paid'); assert.equal(v.paymentMethod, 'credit_card');
   sp.status = undefined;
 });
+
+test('admin desliga Nequi/Bre-B: some do checkout, nova cobrança é recusada, vencido vai para o cartão; pendente continua valendo', async () => {
+  const login = await realFetch(B + '/api/admin/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ senha: 'x' }) });
+  const ck = login.headers.get('set-cookie').split(';')[0];
+  const adm = (id, ligado) => realFetch(B + '/api/admin/metodos', { method: 'POST', headers: { 'content-type': 'application/json', cookie: ck }, body: JSON.stringify({ id, ligado }) });
+  assert.equal((await realFetch(B + '/api/admin/metodos')).status, 401); // sem sessão não mexe
+  // um pagamento Nequi gerado ANTES de desligar
+  const antes = await (await iniciar({ email: 'antes.desligar@gmail.com' })).json();
+  assert.ok(antes.reference);
+  assert.equal((await adm('nequi', false)).status, 200);
+  const r = await adm('breb', false); assert.equal(r.status, 200);
+  assert.deepEqual((await r.json()).metodos.map(m => [m.id, m.ligado]), [['nequi', false], ['breb', false], ['cartao', true]]);
+  assert.deepEqual((await (await realFetch(B + '/config')).json()).metodos, ['cartao']);
+  // desligar o último não deixa (ninguém pagaria)
+  assert.equal((await adm('cartao', false)).status, 400);
+  // nova cobrança Nequi é recusada
+  assert.equal((await iniciar({ email: 'depois.desligar@gmail.com' })).status, 400);
+  // o pendente continua consultável (o cliente ainda pode pagar)
+  assert.equal((await (await realFetch(B + '/pagamento/' + antes.reference)).json()).status, 'pending');
+  // renovar um vencido com método desligado → a página leva ao cartão
+  const rn = await realFetch(B + '/pagamento/' + antes.reference + '/renovar', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(rn.status, 409); assert.equal((await rn.json()).code, 'METODO_DESLIGADO');
+  // religa tudo
+  await adm('nequi', true); await adm('breb', true);
+  assert.deepEqual((await (await realFetch(B + '/config')).json()).metodos, ['nequi', 'breb', 'cartao']);
+});

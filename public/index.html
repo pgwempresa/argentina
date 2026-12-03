@@ -2509,6 +2509,7 @@ async function renovarPagamento(metodo){
     const r = await fetch('/pagamento/' + encodeURIComponent(ref) + '/renovar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ metodo: metodo || salvo.metodo, intentId: novoId() }) });
     const d = await r.json().catch(()=>({}));
     if(d.status === 'approved') return irParaAprovado(salvo.email);
+    if(d.code === 'METODO_DESLIGADO') return tentarDeNovo(true); // esse método está desligado agora: vai para outro (mesma venda)
     if(!r.ok || !d.reference) throw new Error(d.erro || tx('indisponivel'));
     mostra('transfFalhou', false);
     pagamentoGerado(d, d.metodo || metodo || salvo.metodo, salvo.email);
@@ -2526,7 +2527,7 @@ function mostrarInstrucao(metodo, total, instr, criadoEm){
   document.getElementById('transfMonto').textContent = String(Number(total) % 1 ? Number(total).toFixed(2).replace('.', ',') : Math.round(Number(total)));
   document.getElementById('resAguardaTxt').textContent = tx('aguarda');
   // trocar de método precisa dos dados do quiz (nesta aba ou guardados no aparelho)
-  mostra('transfTrocar', metodosLigados().length > 1 && !!(getVal('q-child-name') || pg.quizSalvo));
+  mostra('transfTrocar', metodosLigados().some(x => x !== metodo) && !!(getVal('q-child-name') || pg.quizSalvo));
   mostra('transfDisplay', true);
   modoPagar(true);
   pintarInstrucao(instr);
@@ -2644,6 +2645,9 @@ function mostrarFalha(){
     ['transfDados', 'resQr', 'resExpira'].forEach(id => mostra(id, false));
     mostra('transfAguarda', false);
     document.getElementById('transfFalhouTxt').textContent = tx('venceu');
+    // método desligado agora (ex.: só cartão): o botão leva direto ao outro método
+    const br = document.getElementById('btnRenovar');
+    if(br) br.textContent = pg.resMetodo && !metodoLigado(pg.resMetodo) && metodoLigado('cartao') ? 'Pagar con tarjeta' : tx('gerarNovo');
     mostra('transfFalhou', true);
     return;
   }

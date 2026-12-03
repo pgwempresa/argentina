@@ -110,6 +110,18 @@ button{cursor:pointer}
 .zen{border-radius:10px;padding:11px 14px;margin-bottom:16px;font-weight:500;display:flex;gap:10px;align-items:flex-start;line-height:1.45}
 .zen.ok{background:var(--ok-bg);color:var(--ok)}.zen.mal{background:var(--bad-bg);color:var(--bad)}
 .zen code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;background:color-mix(in srgb,currentColor 10%,transparent);padding:1px 5px;border-radius:5px}
+.metodos{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:16px}
+.metodos-tit{font-weight:600;margin-bottom:10px}
+.metodos-lista{display:flex;flex-wrap:wrap;gap:10px}
+.mt{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--surface-2);min-width:200px}
+.mt-nome{font-weight:600}.mt-gw{font-size:12px;color:var(--muted)}
+.mt-sw{margin-left:auto;position:relative;width:46px;height:26px;border-radius:13px;border:0;background:var(--line);cursor:pointer;transition:background .15s}
+.mt-sw::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:left .15s}
+.mt-sw[aria-checked=true]{background:var(--ok)}.mt-sw[aria-checked=true]::after{left:23px}
+.mt-sw:disabled{opacity:.5;cursor:wait}
+.mt.off .mt-nome{color:var(--bad)}
+.metodos-nota{font-size:12.5px;color:var(--ink-2);margin-top:10px}
+.metodos-erro{font-size:13px;color:var(--bad);margin-top:8px;font-weight:600}
 .aviso{background:var(--wait-bg);color:var(--wait);border-radius:10px;padding:10px 14px;margin-bottom:16px;font-weight:500}
 .mais{display:block;width:100%;border:0;border-top:1px solid var(--line);background:var(--surface-2);height:42px;color:var(--ink-2);font-weight:500}
 
@@ -224,6 +236,12 @@ button{cursor:pointer}
   <main class="wrap">
     <div class="aviso" id="aviso" hidden></div>
     <div class="zen" id="zenEstado" hidden></div>
+    <section class="metodos" id="metodosPg" hidden aria-label="Métodos de pagamento">
+      <div class="metodos-tit">Métodos de pagamento no checkout</div>
+      <div class="metodos-lista" id="metodosLista"></div>
+      <div class="metodos-erro" id="metodosErro" role="alert"></div>
+      <div class="metodos-nota">Desligar tira o método só para <b>novos</b> clientes (vale em segundos). Pagamentos já gerados continuam valendo até pagar ou vencer; quem tiver um vencido é levado para um método ligado, como a mesma venda.</div>
+    </section>
 
     <div class="toolbar">
       <div class="seg" id="periodos" role="group" aria-label="Período">
@@ -343,7 +361,7 @@ button{cursor:pointer}
     consulta_falhou: 'Falha ao consultar o pagamento', pagamento_divergente: 'Pagamento não confere com o pedido', sem_chave: 'Chave de pagamento em falta',
     webhook: 'Webhook', webhook_invalido: 'Webhook com assinatura inválida', webhook_divergente: 'Webhook não confere com o pedido',
     webhook_desconhecido: 'Webhook de pedido desconhecido', meta_capi: 'Erro na API da Meta',
-    campo_vazio: 'Cliente deixou campo em branco', pagamento_reaproveitado: 'Mesmo pagamento reaberto (sem duplicar)',
+    campo_vazio: 'Cliente deixou campo em branco', metodo_alterado: 'Método de pagamento ligado/desligado', pagamento_reaproveitado: 'Mesmo pagamento reaberto (sem duplicar)',
     admin_login: 'Entrada no painel', admin_senha_errada: 'Senha errada no painel', admin_bloqueado: 'Painel bloqueado',
   };
   const NIVEL = { erro: 'Erro', aviso: 'Aviso', sucesso: 'Pagamento', info: 'Info' };
@@ -428,6 +446,7 @@ button{cursor:pointer}
   async function carregar() {
     const b = $('btnAtualizar'); b.disabled = true;
     try {
+      carregarMetodos();
       const d = await api('/api/admin/pedidos');
       if (d.pagamentos?.pais === 'CO') usarFuso('America/Bogota'); else usarFuso('America/Argentina/Buenos_Aires');
       MOEDA = d.moeda || MOEDA;
@@ -446,6 +465,25 @@ button{cursor:pointer}
       if (e.message !== 'sessao') { $('aviso').textContent = e.message; $('aviso').hidden = false; if (!st.pedidos.length) render(); }
     } finally { b.disabled = false; marcaAtualizado(); }
   }
+
+  // ── Métodos de pagamento: liga/desliga ──
+  function pintarMetodos(lista) {
+    $('metodosPg').hidden = false;
+    $('metodosLista').innerHTML = lista.map(m => `<div class="mt${m.ligado ? '' : ' off'}">
+      <div><div class="mt-nome">${esc(m.nome)}</div><div class="mt-gw">${esc(m.gateway)}${m.configurado ? '' : ' · sem chaves'} · ${m.ligado ? 'ligado' : 'DESLIGADO'}</div></div>
+      <button class="mt-sw" role="switch" aria-checked="${m.ligado}" data-m="${esc(m.id)}" aria-label="${esc(m.nome)}"></button></div>`).join('');
+  }
+  async function carregarMetodos() {
+    try { pintarMetodos((await api('/api/admin/metodos')).metodos || []); } catch (e) { if (e.message !== 'sessao') $('metodosErro').textContent = e.message; }
+  }
+  $('metodosLista').addEventListener('click', async e => {
+    const b = e.target.closest('.mt-sw'); if (!b) return;
+    const ligar = b.getAttribute('aria-checked') !== 'true';
+    if (!ligar && !confirm('Desligar ' + b.getAttribute('aria-label') + ' para novos clientes?')) return;
+    $('metodosErro').textContent = ''; b.disabled = true;
+    try { pintarMetodos((await api('/api/admin/metodos', { method: 'POST', body: JSON.stringify({ id: b.dataset.m, ligado: ligar }) })).metodos || []); }
+    catch (err) { if (err.message !== 'sessao') $('metodosErro').textContent = err.message; b.disabled = false; }
+  });
 
   // Estado das integrações XPag (transferência) e Stripe (cartão), vindo do servidor a cada atualização
   function pintarPagamentos(g) {
