@@ -2162,9 +2162,10 @@ const METODOS = {
     titulo: 'Nequi', sub: 'Te llega una notificación a tu app Nequi para aprobar', btn: 'Pagar con Nequi',
     resTitulo: 'Aprueba el pago en tu app Nequi', resSub: 'Te enviamos una solicitud de pago. Ábrela en Nequi y acéptala.',
     passos: ['Abre la app <strong>Nequi</strong> en tu celular.', 'Toca la notificación de pago y <strong>acéptala</strong> (revisa también “Pagos pendientes”).', 'Listo: cuando se apruebe, te avisamos aquí y por correo.'],
-    // a XPag cai para QR quando o número não tem Nequi
-    qrTitulo: 'Paga con el QR de Nequi', qrSub: 'Ese número no tiene Nequi activo, así que generamos un código QR.',
-    qrPassos: ['Abre <strong>Nequi</strong> y toca <strong>Pagar con QR</strong>.', 'Escanea el código desde otro celular o tu computador y confirma el valor.', 'Listo: cuando se apruebe, te avisamos aquí y por correo.'],
+    // a XPag pode devolver QR + llave em vez da notificação. NÃO dizer que o número "não tem Nequi":
+    // o cliente acha que digitou errado e gera outro pagamento. No celular não dá para escanear o próprio ecrã → llave.
+    qrTitulo: 'Paga en Nequi con esta llave', qrSub: 'Copia la llave y pégala en tu app Nequi. Tu pago ya está listo, no necesitas generar otro.',
+    qrPassos: ['Toca <strong>Copiar</strong> en la llave de abajo.', 'Abre <strong>Nequi</strong>, toca <strong>Envía</strong> y elige <strong>llave Bre-B</strong>. Pega la llave y paga el <strong>valor exacto</strong>.', 'Listo: cuando se apruebe, te avisamos aquí y por correo. ¿Estás en el computador? Escanea el QR con Nequi.'],
   },
   breb: {
     titulo: 'Bre-B · cualquier banco', sub: 'Bancolombia, Davivienda, Daviplata, Nequi y más, con la llave Bre-B', btn: 'Pagar con Bre-B',
@@ -2404,8 +2405,10 @@ async function pagar(){
     try{
       const d = await iniciarCobranca();
       pedidoId = d.reference;
-      ssSet('sh_pg', { ref: d.reference, metodo: pg.metodo, email, total: d.total, instrucao: d.instrucao || null, em: Date.now() });
-      mostrarInstrucao(pg.metodo, d.total, d.instrucao, Date.now());
+      // d.criadoEm vem quando o servidor reabriu um pagamento igual que ainda vale: o relógio continua de onde estava
+      const criado = Date.parse(d.criadoEm) || Date.now();
+      ssSet('sh_pg', { ref: d.reference, metodo: pg.metodo, email, total: d.total, instrucao: d.instrucao || null, em: criado });
+      mostrarInstrucao(pg.metodo, d.total, d.instrucao, criado);
       dispararCompra({ id: d.reference, total: d.total }, email); // venda gerada = compra (regra do dono)
       // AR: a transferência pode demorar; CO: Nequi/Bre-B vencem em minutos
       startPolling(d.reference, email, pg.metodo === 'transferencia' ? 4000 : 3000, 60 * 60e3);
@@ -2496,7 +2499,8 @@ function pintarInstrucao(instr){
     qrBox.innerHTML = '';
     if(instr.qr) desenharQr(qrBox, instr.qr, instr.qrImg);
     else if(/^https:\/\//.test(instr.qrImg)){ const img = new Image(); img.alt = 'QR'; img.src = instr.qrImg; qrBox.appendChild(img); }
-    document.getElementById('resQrNota').textContent = pg.resMetodo === 'breb' ? '¿Estás en el computador? Escanea este QR con la app de tu banco.' : '';
+    document.getElementById('resQrNota').textContent = pg.resMetodo === 'breb' ? '¿Estás en el computador? Escanea este QR con la app de tu banco.'
+      : pg.resMetodo === 'nequi' ? '¿Estás en el computador? Escanea este QR con la app Nequi.' : '';
   }
   // dados para copiar
   const dados = instr.cvu || instr.alias || instr.chave;

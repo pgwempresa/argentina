@@ -80,10 +80,42 @@ test('Nequi: notificação no app do celular (NEQUI_PUSH), valor inteiro em COP,
 test('Nequi: número sem Nequi → a XPag cai para QR e a página recebe o código', async () => {
   xp.semNequi = true;
   try {
-    const d = await (await iniciar()).json();
+    const d = await (await iniciar({ celular: '3109876543' })).json();
     assert.equal(d.instrucao.push, undefined);
     assert.equal(d.instrucao.metodo, 'NEQUI_QR'); assert.equal(d.instrucao.qr, '00020101021226NEQUI');
   } finally { xp.semNequi = false; }
+});
+
+test('cliente pede o MESMO pagamento de novo → recebe o que já está aberto (sem nova cobrança nem nova venda)', async () => {
+  const dados = { metodo: 'breb', celular: '', email: 'repete.pagamento@gmail.com', nome: 'Ana Gómez' };
+  const n = xp.pedidos.length, utAntes = ut.length;
+  const a = await (await iniciar(dados)).json();
+  await new Promise(r => setTimeout(r, 50)); // venda gerada vai depois da resposta
+  const b = await (await iniciar(dados)).json(); // outro intentId (cliente voltou e clicou de novo)
+  assert.equal(b.reference, a.reference);
+  assert.deepEqual(b.instrucao, a.instrucao);
+  assert.ok(b.criadoEm);
+  assert.equal(xp.pedidos.length, n + 1);
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal(ut.filter(v => v.orderId === a.reference).length, 1);
+  assert.equal(ut.length, utAntes + 1);
+  // mudou o valor (pôs um extra) → é outro pedido de verdade
+  const c = await (await iniciar({ ...dados, obCartinha: true })).json();
+  assert.notEqual(c.reference, a.reference);
+  // mudou o método → outro pedido
+  const d = await (await iniciar({ ...dados, metodo: 'nequi', celular: '3001112233' })).json();
+  assert.notEqual(d.reference, a.reference);
+  assert.equal(xp.pedidos.length, n + 3);
+});
+
+test('pagamento igual que já foi pago → o próximo é um pedido novo', async () => {
+  const dados = { metodo: 'breb', celular: '', email: 'ja.pagou@gmail.com', nome: 'Luis Pérez' };
+  const a = await (await iniciar(dados)).json();
+  const raw = JSON.stringify({ type: 'cashin', status: 'confirmed', amount: a.total, currency: 'COP', external_id: a.reference, e2e: 'E-co-reuso', method: 'BREB' });
+  await realFetch(B + '/webhooks/xpag', { method: 'POST', headers: { 'content-type': 'application/json', 'X-Webhook-Signature': crypto.createHmac('sha256', XSECRET).update(raw).digest('hex') }, body: raw });
+  assert.equal(db().pedidos[a.reference].status, 'pago');
+  const b = await (await iniciar(dados)).json();
+  assert.notEqual(b.reference, a.reference);
 });
 
 test('Nequi: celular inválido não chega à XPag', async () => {

@@ -123,6 +123,7 @@ function clientIp(req) {
 // Na Vercel: Upstash Redis. Local sem Redis: arquivo data/pedidos.json.
 //   pedido:<id>   JSON do pedido (id = reference 'sh-ar-…' / 'sh-co-…' = external_id na XPag = metadata.reference na Stripe)
 //   intent:<id>   tentativa de pagamento: dados e resposta (24 h)
+//   reuso:<hash>  último pagamento XPag com os mesmos dados (1 h) — o cliente que pede de novo recebe o mesmo
 //   pi:<id>       PaymentIntent da Stripe → reference do pedido (30 dias)
 //   evt:<id>      eventos de webhook já processados (30 dias)
 //   gerados / pagos / pendentes   zsets por data
@@ -164,6 +165,8 @@ function redisStore() {
     async pendentes() { const [ids] = await cmd(['ZRANGE', 'pendentes', '0', '99', 'WITHSCORES']); return pares(ids); },
     async intent(id) { const [v] = await cmd(['GET', 'intent:' + id]); return v ? JSON.parse(v) : null; },
     async salvarIntent(id, i) { await cmd(['SET', 'intent:' + id, JSON.stringify(i), 'EX', String(86400)]); },
+    async reuso(hash) { const [v] = await cmd(['GET', 'reuso:' + hash]); return v || null; },
+    async salvarReuso(hash, ref) { await cmd(['SET', 'reuso:' + hash, ref, 'EX', String(3600)]); },
     async eventoVisto(id) { const [v] = await cmd(['EXISTS', 'evt:' + id]); return v === 1; },
     async marcarEvento(id) { await cmd(['SET', 'evt:' + id, '1', 'EX', String(30 * 86400)]); },
     async ligarPi(pi, ref) { await cmd(['SET', 'pi:' + pi, ref, 'EX', String(30 * 86400)]); },
@@ -185,7 +188,7 @@ function arquivoStore() {
   const FILE = env.DATA_FILE || path.join(__dirname, 'data', 'pedidos.json');
   let db = {};
   try { db = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { /* primeiro arranque */ }
-  for (const k of ['pedidos', 'gerados', 'pagos', 'pendentes', 'intents', 'eventos', 'pis']) db[k] ||= {};
+  for (const k of ['pedidos', 'gerados', 'pagos', 'pendentes', 'intents', 'eventos', 'pis', 'reusos']) db[k] ||= {};
   for (const k of ['falhas', 'logs']) db[k] ||= [];
   const gravar = () => { fs.mkdirSync(path.dirname(FILE), { recursive: true }); fs.writeFileSync(FILE, JSON.stringify(db, null, 1)); };
   return {
@@ -209,6 +212,12 @@ function arquivoStore() {
     async pendentes() { return Object.entries(db.pendentes).map(([id, criado]) => ({ id, criado })); },
     async intent(id) { return db.intents[id] || null; },
     async salvarIntent(id, i) { db.intents[id] = i; gravar(); },
+    async reuso(hash) { const r = db.reusos[hash]; return r && r.ate > Date.now() ? r.ref : null; },
+    async salvarReuso(hash, ref) {
+      const agora = Date.now();
+      for (const [h, r] of Object.entries(db.reusos)) if (r.ate < agora) delete db.reusos[h];
+      db.reusos[hash] = { ref, ate: agora + 3600e3 }; gravar();
+    },
     async eventoVisto(id) { return !!db.eventos[id]; },
     async marcarEvento(id) { db.eventos[id] = Date.now(); gravar(); },
     async ligarPi(pi, ref) { db.pis[pi] = ref; gravar(); },
@@ -604,6 +613,19 @@ app.post('/pagamento/iniciar', async (req, res) => {
   let intent = await store.intent(intentId).catch(() => null);
   if (intent && intent.hash !== assinatura) return res.status(409).json({ code: 'INTENCAO_ALTERADA', erro: MSG.geral });
   if (intent?.resposta) return res.json(intent.resposta);
+  // Cliente voltou e pediu O MESMO pagamento (mesmo método, valor, e-mail, nome, celular) enquanto o anterior ainda vale:
+  // devolve o que já está aberto. Assim não nasce outra cobrança, nem outra compra no Facebook / pendente na UTMify.
+  if (!intent && ehXPag(metodo)) {
+    const refAnt = await store.reuso(assinatura).catch(() => null);
+    const ant = refAnt ? await store.get(refAnt).catch(() => null) : null;
+    if (ant && ant.status === 'pendente' && ant.instrucao && Date.parse(ant.expiraEm) - Date.now() > 3 * 60e3) {
+      const resposta = { reference: ant.reference, metodo, total: ant.total, instrucao: ant.instrucao, aguardando: false, criadoEm: ant.criadoEm };
+      await store.salvarIntent(intentId, { hash: assinatura, reference: ant.reference, criadoEm: new Date().toISOString(), resposta }).catch(() => {});
+      await registrarLog('info', 'pagamento_reaproveitado', { ...resumoPedido(ant), ip: clientIp(req),
+        mensagem: 'Pediu o mesmo pagamento de novo — devolvido o que já estava aberto (não gerou outro nem contou outra venda)' });
+      return res.json(resposta);
+    }
+  }
   const reference = intent?.reference || (CFG.prefixo + Date.now().toString(36) + '-' + crypto.randomBytes(3).toString('hex'));
   intent = { hash: assinatura, reference, criadoEm: new Date().toISOString() };
   await store.salvarIntent(intentId, intent).catch(e => log('[intent] erro ao guardar', e.message));
@@ -670,6 +692,7 @@ app.post('/pagamento/iniciar', async (req, res) => {
     store.salvar(pedido).catch(e => log('[pedidos] ERRO ao guardar:', e.message, pedido.id)),
     pedido.stripePi ? store.ligarPi(pedido.stripePi, reference).catch(() => {}) : null,
     store.salvarIntent(intentId, { ...intent, resposta }).catch(e => log('[intent] erro', e.message)),
+    ehXPag(metodo) && resposta.instrucao ? store.salvarReuso(assinatura, reference).catch(() => {}) : null,
     registrarLog('info', ehXPag(metodo) ? 'pagamento_gerado' : 'cartao_aberto', { ...resumoPedido(pedido), metodo, extras, origem_utm: b.utms?.utm_source, ip: clientIp(req),
       mensagem: `Servidor ${Date.now() - t0} ms (${ehXPag(metodo) ? 'XPag ' + (resposta.instrucao?.metodo || METODO_XPAG[metodo]) : 'Stripe'} ${ms} ms)${resposta.aguardando ? ' · instrução ainda a caminho' : ''}${metodo === 'nequi' && resposta.instrucao && !resposta.instrucao.push ? ' · número sem Nequi: caiu para QR' : ''}` }),
   ]), 5000);
@@ -694,6 +717,13 @@ app.post('/registrar-falha', express.text({ type: '*/*', limit: '4kb' }), async 
     pagamento_falhou: 'Pagamento com cartão não concluído no formulário', stripe_js: 'Formulário do cartão não carregou',
   };
   if (!tipos[d.tipo]) return;
+  // clicou em Pagar com o campo em branco: a página só pediu para preencher — não é falha (só um aviso no log)
+  if ((d.tipo === 'nome_invalido' && !String(d.nome || '').trim()) || (d.tipo === 'email_invalido' && !String(d.email || '').trim())) {
+    return registrarLog('aviso', 'campo_vazio', {
+      email: corta(d.email), total: Number(d.total) || undefined, ip,
+      mensagem: `Clicou em Pagar sem preencher o ${d.tipo === 'nome_invalido' ? 'nome' : 'e-mail'} — a página pediu para preencher`,
+    });
+  }
   await registrarFalha(req, d.tipo, {
     email: corta(d.email), cliente: corta(d.nome), total: Number(d.total) || undefined, pedido: corta(d.checkout, 100),
     codigo: corta(d.erroCodigo, 80), mensagem: tipos[d.tipo] + (d.erroMensagem ? ': ' + corta(d.erroMensagem, 200) : ''),
