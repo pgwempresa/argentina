@@ -705,6 +705,8 @@ async function webhookLeona(req, res) {
       if (avisoUmaVez('wh-desconhecido:' + clientIp(req))) await registrarLog('aviso', 'webhook_desconhecido', { provedor: 'leonapay', evento: corta(tipo, 40), pedido: corta(ref, 100), ip: clientIp(req) });
       return res.sendStatus(200);
     }
+    await registrarLog('info', 'webhook', { ...resumoPedido(pedido), provedor: 'leonapay', evento: corta(tipo, 40),
+      mensagem: `LeonaPay ${corta(tipo, 40) || 'evento'} · assinatura ${!LEONA_WH ? 'sem secret configurado' : v.ok ? 'válida' : 'INVÁLIDA (' + v.motivo + ')'}` });
     if (pedido.status === 'pago') return res.sendStatus(200);
     if ((ultimaConsultaWh.get(pedido.id) || 0) > Date.now() - 2000) return res.sendStatus(200);
     ultimaConsultaWh.set(pedido.id, Date.now());
