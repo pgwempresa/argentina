@@ -19,6 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { criarXPag, XPAG_SANDBOX, validarAssinaturaXPag, mapearEstadoXPag, instrucaoPagamento, cuitValido, celularCO } from './xpag.js';
 import { criarStripe, validarWebhookStripe, mapearEstadoStripe } from './stripe.js';
+import { criarLeona, validarAssinaturaLeona, mapearEstadoLeona, instrucaoLeona, idemLeona, documentoCO, TIPOS_DOC_CO, ambienteLeona } from './leonapay.js';
 import { vendaUtmify, enviarUtmify } from './utmify.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -48,7 +49,10 @@ const MOEDA         = CFG.moeda;
 // método da página → method da XPag (cartão vai para a Stripe)
 // CO: a doc da XPag diz que os dois trilhos pagam por QR (NEQUI_QR é o padrão; o push cai sempre no QR)
 const METODO_XPAG   = { transferencia: 'BANK_TRANSFER', nequi: 'NEQUI_QR', breb: 'BREB' };
-const ehXPag        = m => !!METODO_XPAG[m];
+const ehXPag        = m => !!METODO_XPAG[m]; // método local (QR / llave / transferência), seja qual for o gateway
+// LeonaPay: [method, instructionType]. Nequi também vai por llave Bre-B: no celular ninguém escaneia o próprio QR,
+// e o app Nequi paga llaves (Bre-B → Envía plata con llaves) — o fluxo que já converte.
+const METODO_LEONA  = { nequi: ['BREB', 'KEY'], breb: ['BREB', 'KEY'] };
 const NOME_METODO   = { transferencia: 'Transferência (CVU)', nequi: 'Nequi', breb: 'Bre-B', cartao: 'Cartão' };
 const PIXEL_ID      = env.META_PIXEL_ID || '2140188446636514';  // Meta (tulibrito.tech)
 const META_TOKEN    = env.META_TOKEN || '';      // token da API de Conversões (opcional)
@@ -71,6 +75,15 @@ const GATEWAYS = {
       { k: 'clientSecret', rotulo: 'Client Secret', secreto: true, teste: v => v.length >= 8 },
     ],
   },
+  // LeonaPay (Colômbia): Nequi e Bre-B pagos com llave Bre-B (instructionType KEY) — o mesmo fluxo que já vende
+  // (no Nequi: Bre-B → Envía plata con llaves). Exige do pagador cédula e celular.
+  leonapay: {
+    nome: 'LeonaPay', metodos: ['nequi', 'breb'], webhook: '/webhooks/leonapay', painel: 'https://leonapay.com.br', criaWebhook: true,
+    campos: [
+      { k: 'apiKey', rotulo: 'API key (leonapay_live_… ou leonapay_test_…)', secreto: true, teste: v => /^leonapay_(live|test)_[\w-]{10,}$/.test(v) },
+      { k: 'webhookSecret', rotulo: 'Webhook secret (whsec_…)', secreto: true, opcional: true, teste: v => /^whsec_[\w-]+$/.test(v) },
+    ],
+  },
   stripe: {
     nome: 'Stripe', metodos: ['cartao'], webhook: '/webhooks/stripe', painel: 'https://dashboard.stripe.com/apikeys',
     campos: [
@@ -83,6 +96,7 @@ const GATEWAYS = {
 const CRED_ENV = {
   xpag: { ambiente: env.XPAG_ENV === 'sandbox' ? 'sandbox' : 'production', clientId: env.XPAG_CLIENT_ID || '', clientSecret: env.XPAG_CLIENT_SECRET || '' },
   stripe: { publishableKey: env.STRIPE_PUBLISHABLE_KEY || '', secretKey: env.STRIPE_SECRET_KEY || '', webhookSecret: env.STRIPE_WEBHOOK_SECRET || '' },
+  leonapay: { apiKey: env.LEONAPAY_API_KEY || '', webhookSecret: env.LEONAPAY_WEBHOOK_SECRET || '' },
 };
 // .env + o que foi salvo no painel (campo vazio no painel = usa o do .env)
 function juntarCred(painel = {}) {
@@ -97,7 +111,9 @@ function juntarCred(painel = {}) {
 }
 const novoXPag = c => criarXPag({ clientId: c.clientId, clientSecret: c.clientSecret, timeoutMs: 20000 });
 const novoStripe = c => criarStripe({ secretKey: c.secretKey, timeoutMs: 20000 });
+const novoLeona = c => criarLeona({ apiKey: c.apiKey, timeoutMs: 20000 });
 let XPAG_ENV, XPAG_ID, XPAG_SECRET, TEM_XPAG, xpag, STRIPE_SK, STRIPE_PK, STRIPE_WH, TEM_STRIPE, STRIPE_MODO, stripe;
+let LEONA_KEY, LEONA_WH, TEM_LEONA, LEONA_MODO, leona;
 let credAtual = '';
 function aplicarCredenciais(painel) {
   const c = juntarCred(painel), chave = JSON.stringify(c);
@@ -106,6 +122,7 @@ function aplicarCredenciais(painel) {
   XPAG_ID = c.xpag.clientId; XPAG_SECRET = c.xpag.clientSecret; TEM_XPAG = !!(XPAG_ID && XPAG_SECRET); xpag = novoXPag(c.xpag);
   STRIPE_SK = c.stripe.secretKey; STRIPE_PK = c.stripe.publishableKey; STRIPE_WH = c.stripe.webhookSecret;
   TEM_STRIPE = !!(STRIPE_SK && /^pk_/.test(STRIPE_PK)); STRIPE_MODO = /^sk_live_|^rk_live_/.test(STRIPE_SK) ? 'live' : 'test'; stripe = novoStripe(c.stripe);
+  LEONA_KEY = c.leonapay.apiKey; LEONA_WH = c.leonapay.webhookSecret; TEM_LEONA = !!LEONA_KEY; LEONA_MODO = ambienteLeona(LEONA_KEY); leona = novoLeona(c.leonapay);
 }
 aplicarCredenciais({});
 const stripeWhSecret = () => STRIPE_WH;
@@ -296,7 +313,11 @@ await configPainel(true);
 const gatewaysDoMetodo = m => Object.keys(GATEWAYS).filter(g => GATEWAYS[g].metodos.includes(m));
 const gatewayDe = (m, c = painelCfg.c) => { const g = c.metodos?.[m]?.gateway; return gatewaysDoMetodo(m).includes(g) ? g : gatewaysDoMetodo(m)[0]; };
 const gatewayLigado = (g, c = painelCfg.c) => c.gateways?.[g]?.ligado !== false;
-const temChavesGw = g => (g === 'stripe' ? TEM_STRIPE : g === 'xpag' ? TEM_XPAG : false);
+const temChavesGw = g => (g === 'stripe' ? TEM_STRIPE : g === 'xpag' ? TEM_XPAG : g === 'leonapay' ? TEM_LEONA : false);
+// gateway de um pedido já criado (pedidos antigos não guardavam: cartão = Stripe, o resto = XPag)
+const gwDoPedido = p => p.gateway || (p.metodo === 'cartao' ? 'stripe' : 'xpag');
+// LeonaPay pede cédula e celular do pagador
+const pedeDadosPagador = m => gatewayDe(m) === 'leonapay';
 const temChaves = m => temChavesGw(gatewayDe(m));
 const ordemMetodos = (c = painelCfg.c) => { const o = (c.ordem || []).filter(m => CFG.metodos.includes(m)); return [...o, ...CFG.metodos.filter(m => !o.includes(m))]; };
 const metodoAtivo = (m, c = painelCfg.c) => c.metodos?.[m]?.ligado !== false && gatewayLigado(gatewayDe(m, c), c);
@@ -372,7 +393,32 @@ async function registrarStatus(pedido, status, origem, req) {
 
 // Consulta autenticada (servidor → XPag/Stripe). Devolve { status, instrucao? }.
 async function consultarPedido(pedido) {
-  if (ehXPag(pedido.metodo)) {
+  if (gwDoPedido(pedido) === 'leonapay') {
+    if (!pedido.leonaId) return { status: 'pending' };
+    const t = await leona.consultar(pedido.leonaId);
+    if (!pedido.instrucao) {
+      const instr = instrucaoLeona(t);
+      if (instr) {
+        instr.metodo = METODO_LEONA[pedido.metodo]?.join(' ');
+        if (instr.expiraEm) pedido.expiraEm = instr.expiraEm; delete instr.expiraEm;
+        pedido.instrucao = instr; await store.atualizar(pedido).catch(() => {});
+      }
+    }
+    let status = mapearEstadoLeona(t.status);
+    if (status === 'approved') {
+      const div = confereLeona(pedido, t);
+      if (div) {
+        if (avisoUmaVez('div:' + pedido.id)) await registrarLog('erro', 'pagamento_divergente', { ...resumoPedido(pedido), campo: div, mensagem: 'Pagamento LeonaPay confirmado não confere com o pedido — não foi liberado' });
+        status = 'pending';
+      }
+    }
+    if ((status === 'rejected' || status === 'expired') && t.error && !pedido.motivoFalha?.codigo) {
+      pedido.motivoFalha = { codigo: corta(t.error.leonapayCode, 80), mensagem: corta(t.error.message, 300) };
+      await store.atualizar(pedido).catch(() => {});
+    }
+    return { status, instrucao: pedido.instrucao };
+  }
+  if (gwDoPedido(pedido) === 'xpag' && ehXPag(pedido.metodo)) {
     let r = await xpag.consultar(pedido.xpagRequest ? { request_number: pedido.xpagRequest } : { external_id: pedido.reference });
     // busca por external_id devolve uma lista { count, payments: [...] }
     if (Array.isArray(r.payments)) r = r.payments.find(x => x.external_id === pedido.reference) || r.payments[0] || {};
@@ -410,6 +456,14 @@ async function consultarPedido(pedido) {
     return { status };
   }
   return { status: 'pending' };
+}
+
+// O pagamento confirmado tem de ser deste pedido, nesta moeda e pelo valor (pagar a mais libera; a menos não)
+function confereLeona(pedido, t) {
+  if (t.reference && t.reference !== pedido.reference) return 'reference: ' + corta(t.reference, 60);
+  if (t.currency && String(t.currency).toUpperCase() !== MOEDA) return 'moeda: ' + corta(t.currency, 10);
+  if (t.amount != null && Number(t.amount) < pedido.total - 1) return 'amount: pagou ' + Number(t.amount) + ' de ' + pedido.total;
+  return null;
 }
 
 // Cache curto do status por pedido: vários polls seguidos geram uma só consulta
@@ -537,7 +591,7 @@ async function webhookXPag(req, res) {
   try {
     const ref = String(ev.external_id || '');
     const pedido = ID_OK(ref) ? await store.get(ref) : null;
-    if (!pedido || !ehXPag(pedido.metodo)) {
+    if (!pedido || !ehXPag(pedido.metodo) || gwDoPedido(pedido) !== 'xpag') {
       if (avisoUmaVez('wh-desconhecido:' + clientIp(req))) await registrarLog('aviso', 'webhook_desconhecido', { provedor: 'xpag', evento: corta(ev.status, 40), pedido: corta(ref, 100), ip: clientIp(req) });
       return res.sendStatus(200);
     }
@@ -626,6 +680,45 @@ async function webhookStripe(req, res) {
 }
 app.post(['/webhooks/stripe', '/webhook/stripe'], express.raw({ type: '*/*', limit: '1mb' }), webhookStripe);
 
+// ── Webhook LeonaPay ──
+// Assinatura (doc /docs/webhooks): x-leonapay-signature = sha256=<hex> de HMAC-SHA256("{timestamp}.{eventId}.{corpo bruto}")
+// com o secret whsec_…; timestamp a mais de 5 min é recusado. Com ou sem assinatura válida, o estado que vale
+// é o da consulta autenticada GET /api/v2/transactions/{id} — o corpo só diz QUAL pagamento consultar.
+const eventosLeonaVistos = new Map();
+async function webhookLeona(req, res) {
+  const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from('');
+  let ev; try { ev = JSON.parse(raw.toString('utf8')); } catch { return res.sendStatus(400); }
+  const v = validarAssinaturaLeona({ rawBody: raw, timestamp: req.get('x-leonapay-timestamp'), eventId: req.get('x-leonapay-event-id'),
+    signature: req.get('x-leonapay-signature'), secret: LEONA_WH });
+  const tipo = String(req.get('x-leonapay-event') || ev.event || ev.type || '');
+  if (LEONA_WH && !v.ok) {
+    if (avisoUmaVez('wh-leona:' + clientIp(req))) await registrarLog('aviso', 'webhook_invalido', { provedor: 'leonapay', ip: clientIp(req), evento: corta(tipo, 40),
+      mensagem: v.motivo === 'fora_do_prazo' ? 'Timestamp fora do prazo de 5 min — estado confirmado por consulta' : 'Assinatura não confere — estado confirmado por consulta' });
+  }
+  const evId = String(req.get('x-leonapay-event-id') || ev.id || '');
+  if (v.ok && evId) { if (eventosLeonaVistos.has(evId)) return res.sendStatus(200); eventosLeonaVistos.set(evId, Date.now()); if (eventosLeonaVistos.size > 5000) eventosLeonaVistos.clear(); }
+  try {
+    const d = ev.data && typeof ev.data === 'object' ? ev.data : {};
+    const ref = String(d.reference || '');
+    const pedido = ID_OK(ref) ? await store.get(ref) : null;
+    if (!pedido || gwDoPedido(pedido) !== 'leonapay' || (d.id && pedido.leonaId && d.id !== pedido.leonaId)) {
+      if (avisoUmaVez('wh-desconhecido:' + clientIp(req))) await registrarLog('aviso', 'webhook_desconhecido', { provedor: 'leonapay', evento: corta(tipo, 40), pedido: corta(ref, 100), ip: clientIp(req) });
+      return res.sendStatus(200);
+    }
+    if (pedido.status === 'pago') return res.sendStatus(200);
+    if ((ultimaConsultaWh.get(pedido.id) || 0) > Date.now() - 2000) return res.sendStatus(200);
+    ultimaConsultaWh.set(pedido.id, Date.now());
+    const { status } = await consultarPedido(pedido);
+    if (status !== 'pending') { cacheStatus(pedido.id, status, 10 * 60e3); await registrarStatus(pedido, status, 'webhook'); }
+    else if (pedido.instrucao) { const c = statusCache.get(pedido.id); if (c) c.instrucao = pedido.instrucao; }
+    res.sendStatus(200);
+  } catch (e) {
+    log('[webhook leonapay] erro', e.message);
+    res.sendStatus(500); // a LeonaPay reenvia
+  }
+}
+app.post(['/webhooks/leonapay', '/webhook/leonapay'], express.raw({ type: '*/*', limit: '1mb' }), webhookLeona);
+
 app.use(express.json({ limit: '200kb' }));
 
 app.get('/config', async (req, res) => {
@@ -636,6 +729,7 @@ app.get('/config', async (req, res) => {
     precos: PRECOS, orderBump: ORDER_BUMP, orderBumpCartinha: ORDER_BUMP_CARTINHA,
     pixelId: PIXEL_ID,
     metodos: ligados.filter(temChaves),
+    dadosPagador: ligados.filter(pedeDadosPagador), // estes métodos pedem cédula e celular
     stripe: TEM_STRIPE ? { pk: STRIPE_PK } : null,
   });
 });
@@ -645,7 +739,8 @@ const MSG = PAIS === 'CO' ? {
   email: 'Escribe un correo válido.',
   nome: 'Escribe tu nombre y apellido (p. ej. María Rodríguez).',
   cuit: 'Revisa el documento.',
-  celular: 'Escribe tu celular Nequi: 10 números, empieza por 3 (p. ej. 300 123 4567).',
+  celular: 'Escribe tu celular: 10 números, empieza por 3 (p. ej. 300 123 4567).',
+  documentoCO: 'Escribe tu número de documento (solo números).',
   rede: 'No pudimos conectar con el sistema de pago. Inténtalo de nuevo: no se te cobrará dos veces.',
   geral: 'No se pudo crear el pago. Inténtalo de nuevo.',
   indisponivel: 'Este medio de pago no está disponible en este momento. Prueba con otro o inténtalo en unos minutos.',
@@ -673,8 +768,13 @@ async function iniciarPagamento(req, res) {
   const total = emPesos(amount);
   const email = String(b.email || '').trim().toLowerCase();
   const nome = normalizarNome(b.nome);
-  const documento = PAIS === 'AR' && metodo === 'transferencia' ? String(b.documento || '').replace(/\D/g, '') : '';
-  const celular = metodo === 'nequi' && b.celular ? celularCO(b.celular) : null; // opcional no QR (só identifica quem pagou)
+  const gateway = metodo ? gatewayDe(metodo) : null;
+  const leonaPede = gateway === 'leonapay';
+  const documento = PAIS === 'AR' && metodo === 'transferencia' ? String(b.documento || '').replace(/\D/g, '')
+    : leonaPede ? (documentoCO(b.documento) || '') : '';
+  const tipoDoc = leonaPede ? (TIPOS_DOC_CO.includes(String(b.tipoDoc || '').toUpperCase()) ? String(b.tipoDoc).toUpperCase() : 'CC') : undefined;
+  // LeonaPay exige celular; na XPag o celular é opcional (só identifica quem pagou)
+  const celular = (leonaPede || metodo === 'nequi') && b.celular ? celularCO(b.celular) : null;
   const intentId = String(b.intentId || '');
   const ctx = { metodo, email: corta(email), cliente: corta(b.nome), crianca: corta(quizData.child_name_full), total };
 
@@ -682,11 +782,14 @@ async function iniciarPagamento(req, res) {
   if (!isEmail(email)) { await registrarFalha(req, 'email_invalido', { ...ctx, mensagem: 'E-mail inválido (servidor)' }); return res.status(400).json({ code: 'EMAIL_INVALIDO', erro: MSG.email }); }
   if (!nome) { await registrarFalha(req, 'nome_invalido', { ...ctx, mensagem: 'Nome e apelido inválidos (servidor)' }); return res.status(400).json({ code: 'NOME_INVALIDO', erro: MSG.nome }); }
   if (metodo === 'transferencia' && documento && !cuitValido(documento)) return res.status(400).json({ code: 'CUIT_INVALIDO', erro: MSG.cuit });
-  if (ehXPag(metodo) && !TEM_XPAG) { await registrarFalha(req, 'sem_chave', { ...ctx, mensagem: 'XPAG_CLIENT_ID / XPAG_CLIENT_SECRET não configuradas' }); return res.status(503).json({ erro: MSG.indisponivel }); }
+  if (leonaPede && !documento) { await registrarFalha(req, 'documento_invalido', { ...ctx, mensagem: 'Documento vazio ou inválido' }); return res.status(400).json({ code: 'DOCUMENTO_INVALIDO', erro: MSG.documentoCO || MSG.cuit }); }
+  if (leonaPede && !celular) { await registrarFalha(req, 'celular_invalido', { ...ctx, mensagem: 'Celular vazio ou inválido' }); return res.status(400).json({ code: 'CELULAR_INVALIDO', erro: MSG.celular }); }
+  if (gateway === 'leonapay' && !TEM_LEONA) { await registrarFalha(req, 'sem_chave', { ...ctx, mensagem: 'LeonaPay sem API key' }); return res.status(503).json({ erro: MSG.indisponivel }); }
+  if (gateway === 'xpag' && !TEM_XPAG) { await registrarFalha(req, 'sem_chave', { ...ctx, mensagem: 'XPAG_CLIENT_ID / XPAG_CLIENT_SECRET não configuradas' }); return res.status(503).json({ erro: MSG.indisponivel }); }
   if (metodo === 'cartao' && !TEM_STRIPE) { await registrarFalha(req, 'sem_chave', { ...ctx, mensagem: 'STRIPE_SECRET_KEY / STRIPE_PUBLISHABLE_KEY não configuradas' }); return res.status(503).json({ erro: MSG.indisponivel }); }
 
   // Mesma tentativa com os mesmos dados → mesma resposta; dados diferentes → o browser abre outra tentativa
-  const assinatura = sha256(JSON.stringify([metodo, amount, email, nome, documento, celular]));
+  const assinatura = sha256(JSON.stringify([metodo, amount, email, nome, documento, celular, gateway]));
   let intent = await store.intent(intentId).catch(() => null);
   if (intent && intent.hash !== assinatura) return res.status(409).json({ code: 'INTENCAO_ALTERADA', erro: MSG.geral });
   if (intent?.resposta) return res.json(intent.resposta);
@@ -708,7 +811,7 @@ async function iniciarPagamento(req, res) {
   await store.salvarIntent(intentId, intent).catch(e => log('[intent] erro ao guardar', e.message));
 
   const pedido = {
-    id: reference, reference, metodo, status: 'pendente', amount, currency: MOEDA, total, email, nome, documento: documento || undefined, celular: celular || undefined,
+    id: reference, reference, metodo, gateway, status: 'pendente', amount, currency: MOEDA, total, email, nome, documento: documento || undefined, tipoDoc, celular: celular || undefined,
     ...flags, quizData, utms: b.utms || {}, fbp: b.fbp || null, fbc: b.fbc || null, criadoEm: new Date().toISOString(),
     ip: clientIp(req) || null, ua: corta(req.get('user-agent'), 300) || null, pagina: corta(req.get('referer'), 300) || null,
   };
@@ -725,7 +828,25 @@ async function iniciarPagamento(req, res) {
 
   for (let tentativa = 1; ; tentativa++) {
     try {
-      if (ehXPag(metodo)) {
+      if (gateway === 'leonapay') {
+        const [lm, instructionType] = METODO_LEONA[metodo];
+        const t = await leona.criar({
+          method: lm, currency: MOEDA, amount: Math.round(total), reference, instructionType,
+          payer: { name: nome, email, phone: '+57' + celular, taxId: documento, documentType: tipoDoc },
+        }, idemLeona(reference));
+        pedido.leonaId = corta(t.id, 120); pedido.sandbox = LEONA_MODO === 'test' || undefined;
+        // a llave chega uns segundos depois da criação: espera até ~9 s para já mostrar na resposta
+        let instrucao = instrucaoLeona(t);
+        for (let i = 0; !instrucao && i < 6; i++) {
+          await espera(1500);
+          const c = await leona.consultar(t.id).catch(() => null);
+          instrucao = c ? instrucaoLeona(c) : null;
+        }
+        if (instrucao) { instrucao.metodo = lm + ' ' + instructionType; if (instrucao.expiraEm) pedido.expiraEm = instrucao.expiraEm; delete instrucao.expiraEm; }
+        if (instrucao && !pedido.expiraEm && instrucao.expiraMin) pedido.expiraEm = new Date(Date.now() + instrucao.expiraMin * 60e3).toISOString();
+        pedido.instrucao = instrucao || undefined;
+        resposta = { reference, metodo, total, instrucao: instrucao || null, aguardando: !instrucao, ...(pedido.renovadoDe ? { renovado: true } : {}) };
+      } else if (ehXPag(metodo)) {
         const r = await xpag.cashin({
           currency: MOEDA, method: METODO_XPAG[metodo], amount: total,
           // AR: a transferência é conciliada pelo nome do titular (e o CUIT, se vier).
@@ -760,12 +881,17 @@ async function iniciarPagamento(req, res) {
       break;
     } catch (e) {
       if (e.incerto && tentativa < 2) { await espera(800); continue; } // mesmo external_id / Idempotency-Key: não duplica
-      const prov = ehXPag(metodo) ? 'xpag' : 'stripe';
+      const prov = gateway;
       await registrarFalha(req, e.incerto ? prov + '_sem_resposta' : 'cobranca_falhou', { ...ctx, provedor: prov, reference, http: e.http, codigo: corta(e.code, 60), mensagem: corta(e.message, 300) });
       if (e.code === 'invalid_document') return res.status(400).json({ code: 'CUIT_INVALIDO', erro: MSG.cuit });
       if (e.code === 'phone_required') return res.status(400).json({ code: 'CELULAR_INVALIDO', erro: MSG.celular });
       if (e.code === 'name_mismatch') return res.status(400).json({ code: 'NOME_INVALIDO', erro: MSG.nome });
       if (e.code === 'email_invalid' || e.code === 'invalid_email') return res.status(400).json({ code: 'EMAIL_INVALIDO', erro: MSG.email });
+      // LeonaPay: campo recusado (e.campo = payer.taxId, payer.phone, payer.email, payer.name)
+      if (prov === 'leonapay' && /taxId|documentType/.test(e.campo || e.message || '')) return res.status(400).json({ code: 'DOCUMENTO_INVALIDO', erro: MSG.documentoCO || MSG.cuit });
+      if (prov === 'leonapay' && /phone/.test(e.campo || e.message || '')) return res.status(400).json({ code: 'CELULAR_INVALIDO', erro: MSG.celular });
+      if (prov === 'leonapay' && /email/.test(e.campo || e.message || '')) return res.status(400).json({ code: 'EMAIL_INVALIDO', erro: MSG.email });
+      if (prov === 'leonapay' && /name/.test(e.campo || '')) return res.status(400).json({ code: 'NOME_INVALIDO', erro: MSG.nome });
       if (e.incerto) return res.status(502).json({ code: 'INCERTO', erro: MSG.rede });
       return res.status(502).json({ erro: MSG.indisponivel });
     }
@@ -779,7 +905,7 @@ async function iniciarPagamento(req, res) {
     store.salvarIntent(intentId, { ...intent, resposta }).catch(e => log('[intent] erro', e.message)),
     ehXPag(metodo) && resposta.instrucao ? store.salvarReuso(assinatura, reference).catch(() => {}) : null,
     registrarLog('info', ehXPag(metodo) ? 'pagamento_gerado' : 'cartao_aberto', { ...resumoPedido(pedido), metodo, extras, origem_utm: b.utms?.utm_source, ip: clientIp(req),
-      mensagem: `${pedido.renovadoDe ? 'Renovação de ' + pedido.renovadoDe + ' (mesma venda) · ' : ''}Servidor ${Date.now() - t0} ms (${ehXPag(metodo) ? 'XPag ' + (resposta.instrucao?.metodo || METODO_XPAG[metodo]) : 'Stripe'} ${ms} ms)${resposta.aguardando ? ' · instrução ainda a caminho' : ''}` }),
+      mensagem: `${pedido.renovadoDe ? 'Renovação de ' + pedido.renovadoDe + ' (mesma venda) · ' : ''}Servidor ${Date.now() - t0} ms (${GATEWAYS[gateway]?.nome || gateway}${ehXPag(metodo) ? ' ' + (resposta.instrucao?.metodo || (gateway === 'leonapay' ? METODO_LEONA[metodo].join(' ') : METODO_XPAG[metodo])) : ''} ${ms} ms)${resposta.aguardando ? ' · instrução ainda a caminho' : ''}` }),
   ]), 5000);
   res.json(resposta);
   // XPag: cobrança gerada = compra no Facebook + pendente na UTMify. Vai depois da resposta para o cliente não esperar.
@@ -817,7 +943,7 @@ app.post('/pagamento/:ref/renovar', async (req, res) => {
   if (!ehXPag(metodo)) return res.status(400).json({ erro: MSG.geral });
   const intentId = /^[A-Za-z0-9_-]{8,80}$/.test(String(req.body?.intentId || '')) ? req.body.intentId : 'renova_' + crypto.randomUUID();
   req.body = {
-    intentId, metodo, email: p.email, nome: p.nome, documento: p.documento, celular: p.celular, renovaDe: p.id,
+    intentId, metodo, email: p.email, nome: p.nome, documento: p.documento, tipoDoc: p.tipoDoc, celular: p.celular, renovaDe: p.id,
     quizData: p.quizData, utms: p.utms, fbp: p.fbp, fbc: p.fbc,
     obExtras: p.obExtras, obCartinha: p.obCartinha, addon_colorir: p.addon_colorir, addon_expressa: p.addon_expressa,
   };
@@ -964,6 +1090,14 @@ async function testarGateway(g, c) {
       await novoStripe(c).conta();
       return null;
     }
+    if (g === 'leonapay') {
+      if (!c.apiKey) return 'Falta a API key.';
+      const ms = await novoLeona(c).metodos();
+      const lista = Array.isArray(ms) ? ms : [];
+      const falta = GATEWAYS.leonapay.metodos.filter(m => CFG.metodos.includes(m)).map(m => METODO_LEONA[m]?.[0]).filter(Boolean)
+        .filter(m => !lista.some(x => x.method === m && x.currency === MOEDA && x.available));
+      return falta.length ? `Conta sem ${[...new Set(falta)].join(', ')} em ${MOEDA} habilitado.` : null;
+    }
     return 'Gateway sem teste.';
   } catch (e) { return erroTxt(e) || 'Falhou.'; }
 }
@@ -1004,11 +1138,11 @@ async function estadoPagamentos(req, comTeste) {
   const painelCred = g => c.gateways?.[g]?.cred || {};
   const cred = juntarCred(Object.fromEntries(Object.keys(GATEWAYS).map(g => [g, painelCred(g)])));
   const gateways = await Promise.all(Object.entries(GATEWAYS).map(async ([id, G]) => ({
-    id, nome: G.nome, ligado: gatewayLigado(id, c), painel: G.painel,
+    id, nome: G.nome, ligado: gatewayLigado(id, c), painel: G.painel, criaWebhook: !!G.criaWebhook,
     webhookUrl: baseUrl(req) + G.webhook,
     metodos: G.metodos.filter(m => CFG.metodos.includes(m)),
     configurado: temChavesGw(id),
-    modo: id === 'stripe' ? STRIPE_MODO : XPAG_ENV,
+    modo: id === 'stripe' ? STRIPE_MODO : id === 'leonapay' ? (LEONA_MODO === 'test' ? 'sandbox' : 'production') : XPAG_ENV,
     erro: comTeste && temChavesGw(id) ? await testarComPrazo(id, cred[id], 8000) : null,
     campos: G.campos.map(f => ({
       k: f.k, rotulo: f.rotulo, secreto: !!f.secreto, opcional: !!f.opcional, opcoes: f.opcoes || null,
@@ -1100,19 +1234,45 @@ app.post('/api/admin/gateways/:id', exigeSessao, async (req, res) => {
   if (erro) return res.status(400).json({ erro });
   res.json(await estadoPagamentos(req));
 });
+// LeonaPay: cria o webhook pela API e guarda o secret (whsec_… só aparece na criação)
+const EVENTOS_LEONA = ['payment.paid', 'payment.failed', 'payment.expired', 'payment.refunded', 'payment.pending', 'payment.updated'];
+app.post('/api/admin/gateways/leonapay/webhook', exigeSessao, async (req, res) => {
+  if (!TEM_LEONA) return res.status(400).json({ erro: 'Salve a API key da LeonaPay primeiro.' });
+  const url = baseUrl(req) + GATEWAYS.leonapay.webhook;
+  if (!/^https:\/\//.test(url)) return res.status(400).json({ erro: 'O webhook precisa de HTTPS: ' + url });
+  try {
+    const existentes = await leona.listarWebhooks().catch(() => []);
+    const ja = (Array.isArray(existentes) ? existentes : []).find(w => w.url === url && w.enabled !== false);
+    if (ja && LEONA_WH && !req.body?.recriar) return res.status(409).json({ erro: 'Já existe webhook para ' + url + ' e o secret está salvo.' });
+    let w;
+    try { w = await leona.criarWebhook(url, EVENTOS_LEONA); }
+    catch (e) { if (e.http === 400) w = await leona.criarWebhook(url, EVENTOS_LEONA.filter(x => x !== 'payment.updated')); else throw e; }
+    if (!w?.secret) return res.status(502).json({ erro: 'A LeonaPay não devolveu o secret do webhook.' });
+    const novo = copia(await configPainel(true)); novo.gateways ||= {}; novo.gateways.leonapay ||= {};
+    novo.gateways.leonapay.cred = { ...(novo.gateways.leonapay.cred || {}), webhookSecret: w.secret };
+    const erro = await salvarPainel(novo, req, 'gateway_alterado', `LeonaPay: webhook criado (${url}) e secret salvo (painel)`);
+    if (erro) return res.status(400).json({ erro });
+    res.json(await estadoPagamentos(req));
+  } catch (e) { res.status(502).json({ erro: 'LeonaPay: ' + erroTxt(e) }); }
+});
 app.post('/api/admin/gateways/:id/testar', exigeSessao, async (req, res) => {
   const id = req.params.id; if (!GATEWAYS[id]) return res.status(404).json({ erro: 'Gateway desconhecido.' });
   await configPainel(true);
   const cred = juntarCred(Object.fromEntries(Object.entries(painelCfg.c.gateways || {}).map(([g, v]) => [g, v.cred || {}])))[id];
   const falha = await testarComPrazo(id, cred);
-  res.json({ ok: !falha, erro: falha || null, modo: id === 'stripe' ? STRIPE_MODO : XPAG_ENV });
+  res.json({ ok: !falha, erro: falha || null, modo: id === 'stripe' ? STRIPE_MODO : id === 'leonapay' ? LEONA_MODO : XPAG_ENV });
 });
 
 // Só no sandbox da XPag: simula a transferência paga/falhada/expirada (dispara o webhook real)
 app.post('/api/admin/simular', exigeSessao, async (req, res) => {
-  if (XPAG_ENV !== 'sandbox') return res.status(403).json({ erro: 'Só com XPAG_ENV=sandbox.' });
   const pedido = ID_OK(req.body?.id) ? await store.get(req.body.id) : null;
   const status = ['paid', 'failed', 'expired'].includes(req.body?.status) ? req.body.status : 'paid';
+  if (pedido && gwDoPedido(pedido) === 'leonapay') {
+    if (LEONA_MODO !== 'test' || !pedido.leonaId) return res.status(403).json({ erro: 'Só com chave leonapay_test_ (Sandbox).' });
+    try { return res.json(await leona.simular(pedido.leonaId, status.toUpperCase())); }
+    catch (e) { return res.status(502).json({ erro: e.message, codigo: e.code }); }
+  }
+  if (XPAG_ENV !== 'sandbox') return res.status(403).json({ erro: 'Só com XPAG_ENV=sandbox.' });
   if (!pedido?.xpagRequest) return res.status(404).json({ erro: 'Pedido de transferência não encontrado.' });
   try { res.json(await xpag.simular(pedido.xpagRequest, status)); }
   catch (e) { res.status(502).json({ erro: e.message, codigo: e.code }); }

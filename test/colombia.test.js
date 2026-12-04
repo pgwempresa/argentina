@@ -10,6 +10,7 @@ const XSECRET = 'xpag_secret_co';
 const xp = { pedidos: [], cobrancas: new Map(), semNequi: false };
 const sp = { pedidos: [] };
 const ut = [];
+const lp = { pedidos: [], tx: new Map(), semInstrucao: false };
 const realFetch = globalThis.fetch;
 const json = (s, o) => new Response(JSON.stringify(o), { status: s, headers: { 'content-type': 'application/json' } });
 globalThis.fetch = async (url, opt = {}) => {
@@ -30,6 +31,27 @@ globalThis.fetch = async (url, opt = {}) => {
     const c = xp.cobrancas.get(new URL(url).searchParams.get('external_id')) || [...xp.cobrancas.values()][0];
     return json(200, { ok: true, type: 'cashin', status: c.status, amount: c.amount, currency: 'COP', external_id: c.external_id });
   }
+  if (url.startsWith('https://sandbox.api.leonapay.com.br/')) {
+    assert.equal(opt.headers['x-api-key'], 'leonapay_test_chave_de_teste_123');
+    const u = new URL(url);
+    if (u.pathname === '/api/v2/payments' && opt.method === 'POST') {
+      const b = JSON.parse(opt.body); lp.pedidos.push({ ...b, idem: opt.headers['idempotency-key'] });
+      if (!b.payer?.phone) return json(400, { success: false, error: { category: 'VALIDATION', leonapayCode: 'LP400_LATAM_INPUT', message: 'payer.phone is required', field: 'payer.phone', retryable: false } });
+      if (!b.payer?.taxId) return json(400, { success: false, error: { category: 'VALIDATION', leonapayCode: 'LP400_LATAM_INPUT', message: 'payer.taxId is required', retryable: false } });
+      const id = 'lp_' + crypto.randomBytes(4).toString('hex');
+      lp.tx.set(id, { id, reference: b.reference, status: 'PENDING', method: b.method, currency: b.currency, amount: b.amount, consultas: 0 });
+      return json(201, { success: true, leonapayCode: 'LP201', data: { id, reference: b.reference, status: 'PENDING', method: b.method, currency: b.currency, amount: b.amount, fee: 3792.5 } });
+    }
+    const m = u.pathname.match(/^\/api\/v2\/transactions\/(.+)$/);
+    if (m) {
+      const t = lp.tx.get(m[1]); if (!t) return json(404, { success: false, error: { leonapayCode: 'LP404' } });
+      t.consultas++;
+      const na = !lp.semInstrucao && t.consultas >= 1 ? { nextAction: { type: 'PAYMENT_KEY', keyType: 'ALPHA', keyValue: '@LPKEY' + t.id.slice(-4).toUpperCase(), expiresAt: new Date(Date.now() + 15 * 60e3).toISOString() } } : {};
+      return json(200, { success: true, data: { id: t.id, reference: t.reference, status: t.status, method: t.method, currency: t.currency, amount: t.pago ?? t.amount, ...na } });
+    }
+    if (u.pathname === '/api/v2/payment-methods') return json(200, { success: true, data: [{ method: 'BREB', currency: 'COP', available: true }, { method: 'NEQUI', currency: 'COP', available: true }] });
+    return json(404, { success: false });
+  }
   if (url.startsWith('https://api.utmify.com.br/')) {
     assert.equal(opt.headers['x-api-token'], 'utmify_teste');
     ut.push(JSON.parse(opt.body));
@@ -49,7 +71,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sh-co-'));
 Object.keys(process.env).filter(k => /KV_REST_API|UPSTASH/.test(k)).forEach(k => delete process.env[k]);
 Object.assign(process.env, {
   SEM_LISTEN: '1', PAIS: 'CO', DATA_FILE: path.join(dir, 'pedidos.json'), XPAG_ENV: 'production', XPAG_CLIENT_ID: 'xpag_id_co', XPAG_CLIENT_SECRET: XSECRET,
-  STRIPE_SECRET_KEY: 'sk_test_co', STRIPE_PUBLISHABLE_KEY: 'pk_test_co', STRIPE_WEBHOOK_SECRET: 'whsec_co', ADMIN_SENHA: 'x', META_TOKEN: '', UTMIFY_TOKEN: 'utmify_teste', SITE_URL: 'https://co.example',
+  STRIPE_SECRET_KEY: 'sk_test_co', STRIPE_PUBLISHABLE_KEY: 'pk_test_co', STRIPE_WEBHOOK_SECRET: 'whsec_co', ADMIN_SENHA: 'x', META_TOKEN: '', UTMIFY_TOKEN: 'utmify_teste', SITE_URL: 'https://co.example', LEONAPAY_API_KEY: 'leonapay_test_chave_de_teste_123', LEONAPAY_WEBHOOK_SECRET: 'whsec_teste_leona',
 });
 const { default: app } = await import('../server.js');
 const srv = app.listen(0); await new Promise(r => srv.once('listening', r));
@@ -262,7 +284,7 @@ test('admin → Pagamentos: chave errada é recusada no teste; chave boa vale na
   const est = async () => (await realFetch(B + '/api/admin/pagamentos', { headers: { cookie: ck } })).json();
   assert.equal((await realFetch(B + '/api/admin/pagamentos')).status, 401);
   let d = await est();
-  assert.deepEqual(d.gateways.map(g => g.id), ['xpag', 'stripe']);
+  assert.deepEqual(d.gateways.map(g => g.id), ['xpag', 'leonapay', 'stripe']);
   const seg = d.gateways.find(g => g.id === 'xpag').campos.find(f => f.k === 'clientSecret');
   assert.equal(seg.valor, '••••' + XSECRET.slice(-4)); assert.equal(seg.origem, 'servidor');
   assert.ok(!JSON.stringify(d).includes(XSECRET) && !JSON.stringify(d).includes('sk_test_co') && !JSON.stringify(d).includes('whsec_co'));
@@ -298,4 +320,69 @@ test('admin → Pagamentos: chave errada é recusada no teste; chave boa vale na
   await post('/api/admin/metodos/ordem', { ordem: ['nequi', 'breb', 'cartao'] });
   const h = (await est()).historico.map(x => x.mensagem).join(' | ');
   assert.match(h, /XPag: chaves trocadas/); assert.ok(!h.includes('segredo_novo_123'));
+});
+
+test('LeonaPay: Nequi pelo gateway LeonaPay pede documento e celular, gera llave Bre-B (COP inteiro), webhook assinado confirma; assinatura falsa não confirma sozinha', async () => {
+  const login = await realFetch(B + '/api/admin/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ senha: 'x' }) });
+  const ck = login.headers.get('set-cookie').split(';')[0];
+  const post = (u, b) => realFetch(B + u, { method: 'POST', headers: { 'content-type': 'application/json', cookie: ck }, body: JSON.stringify(b) });
+  // painel: LeonaPay aparece, conectada, e Nequi pode ir por ela
+  let d = await (await realFetch(B + '/api/admin/pagamentos', { headers: { cookie: ck } })).json();
+  const g = d.gateways.find(x => x.id === 'leonapay'); assert.ok(g && g.configurado); assert.equal(g.modo, 'sandbox');
+  assert.ok(!JSON.stringify(d).includes('leonapay_test_chave_de_teste_123'));
+  assert.deepEqual(d.metodos.find(m => m.id === 'nequi').gateways.map(x => x.id), ['xpag', 'leonapay']);
+  assert.equal((await (await realFetch(B + '/api/admin/gateways/leonapay/testar', { method: 'POST', headers: { cookie: ck, 'content-type': 'application/json' }, body: '{}' })).json()).ok, true);
+  assert.equal((await post('/api/admin/metodos', { id: 'nequi', gateway: 'leonapay' })).status, 200);
+  const cfg = await (await realFetch(B + '/config')).json();
+  assert.deepEqual(cfg.dadosPagador, ['nequi']);
+  // sem documento / celular → recusa antes de cobrar
+  const n0 = lp.pedidos.length;
+  let r = await iniciar({ email: 'leona.cliente@gmail.com', celular: '' });
+  assert.equal(r.status, 400); assert.equal((await r.json()).code, 'DOCUMENTO_INVALIDO');
+  r = await iniciar({ email: 'leona.cliente@gmail.com', documento: '1.020.304.050', celular: '12345' });
+  assert.equal(r.status, 400); assert.equal((await r.json()).code, 'CELULAR_INVALIDO');
+  assert.equal(lp.pedidos.length, n0);
+  // completo → cobra na LeonaPay e devolve a llave já na resposta
+  r = await iniciar({ email: 'leona.cliente@gmail.com', documento: '1.020.304.050', tipoDoc: 'cc', celular: '300 123 4567', quizData: { has_discount: 'Sim' } });
+  assert.equal(r.status, 200); const p = await r.json();
+  const env = lp.pedidos.at(-1);
+  assert.equal(env.method, 'BREB'); assert.equal(env.instructionType, 'KEY'); assert.equal(env.currency, 'COP');
+  assert.equal(env.amount, 11900); assert.ok(Number.isInteger(env.amount));
+  assert.deepEqual(env.payer, { name: 'María Rodríguez', email: 'leona.cliente@gmail.com', phone: '+573001234567', taxId: '1020304050', documentType: 'CC' });
+  assert.match(env.idem, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.match(p.instrucao.chave, /^@LPKEY/); assert.ok(p.instrucao.expiraMin >= 14 && p.instrucao.expiraMin <= 15);
+  const ped = db().pedidos[p.reference]; assert.equal(ped.gateway, 'leonapay'); assert.ok(ped.leonaId);
+  // webhook com assinatura FALSA de "pago": não libera (consulta diz PENDING)
+  const corpo = JSON.stringify({ id: 'evt_1', event: 'payment.paid', data: { id: ped.leonaId, reference: p.reference, status: 'PAID', amount: 11900, currency: 'COP' } });
+  const ts = String(Math.floor(Date.now() / 1000));
+  let w = await realFetch(B + '/webhooks/leonapay', { method: 'POST', headers: { 'content-type': 'application/json', 'x-leonapay-timestamp': ts, 'x-leonapay-event-id': 'evt_1', 'x-leonapay-signature': 'sha256=' + 'a'.repeat(64) }, body: corpo });
+  assert.equal(w.status, 200); assert.equal(db().pedidos[p.reference].status, 'pendente');
+  // pagou de verdade (consulta PAID) + webhook assinado → pago
+  lp.tx.get(ped.leonaId).status = 'PAID';
+  await new Promise(r => setTimeout(r, 2100));
+  const sig = 'sha256=' + crypto.createHmac('sha256', 'whsec_teste_leona').update(`${ts}.evt_2.${corpo}`, 'utf8').digest('hex');
+  w = await realFetch(B + '/webhooks/leonapay', { method: 'POST', headers: { 'content-type': 'application/json', 'x-leonapay-timestamp': ts, 'x-leonapay-event-id': 'evt_2', 'x-leonapay-signature': sig }, body: corpo });
+  assert.equal(w.status, 200); assert.equal(db().pedidos[p.reference].status, 'pago');
+  // volta o Nequi para a XPag (os outros testes contam com ela)
+  await post('/api/admin/metodos', { id: 'nequi', gateway: 'xpag' });
+  assert.deepEqual((await (await realFetch(B + '/config')).json()).dadosPagador, []);
+});
+
+test('LeonaPay: pagou a menos não libera; llave atrasada chega pela consulta /status', async () => {
+  const login = await realFetch(B + '/api/admin/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ senha: 'x' }) });
+  const ck = login.headers.get('set-cookie').split(';')[0];
+  const post = (u, b) => realFetch(B + u, { method: 'POST', headers: { 'content-type': 'application/json', cookie: ck }, body: JSON.stringify(b) });
+  await post('/api/admin/metodos', { id: 'breb', gateway: 'leonapay' });
+  lp.semInstrucao = true;
+  const r = await iniciar({ metodo: 'breb', email: 'leona.atraso@gmail.com', documento: '52123456', celular: '3109876543' });
+  const p = await r.json(); lp.semInstrucao = false;
+  assert.equal(p.aguardando, true); assert.equal(p.instrucao, null);
+  const st = await (await realFetch(B + '/status/' + p.reference)).json();
+  assert.equal(st.status, 'pending'); assert.match(st.instrucao.chave, /^@LPKEY/);
+  const ped = db().pedidos[p.reference]; const t = lp.tx.get(ped.leonaId);
+  t.status = 'PAID'; t.pago = 5000;
+  await new Promise(r => setTimeout(r, 4100));
+  assert.equal((await (await realFetch(B + '/status/' + p.reference)).json()).status, 'pending');
+  assert.equal(db().pedidos[p.reference].status, 'pendente');
+  await post('/api/admin/metodos', { id: 'breb', gateway: 'xpag' });
 });

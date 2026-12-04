@@ -550,6 +550,7 @@ button{cursor:pointer}
           ${f.opcoes ? `<select class="sel" data-k="${esc(f.k)}">${f.opcoes.map(o => `<option value="${esc(o)}"${o === f.valor ? ' selected' : ''}>${o === 'production' ? 'Produção (pagamentos reais)' : o === 'sandbox' ? 'Sandbox (teste)' : esc(o)}</option>`).join('')}</select>`
             : `<input class="input" data-k="${esc(f.k)}" ${f.secreto ? 'type="password" autocomplete="new-password"' : 'autocomplete="off"'} placeholder="${esc(f.valor || 'não configurado')}" value="${f.secreto ? '' : esc(f.valor)}" spellcheck="false">`}</label>`).join('')}
         <div class="gw-acoes"><button class="btn" data-a="testar">Testar conexão</button><button class="btn" data-a="salvar" style="background:var(--navy);color:#fff;border-color:var(--navy)">Salvar chaves</button>
+          ${g.criaWebhook ? `<button class="btn" data-a="webhook">${g.campos.find(f => f.k === 'webhookSecret')?.valor ? 'Recriar webhook' : 'Criar webhook automaticamente'}</button>` : ''}
           ${temPainel ? '<button class="btn" data-a="limpar">Voltar às do servidor</button>' : ''}<a class="btn" href="${esc(g.painel)}" target="_blank" rel="noopener">Abrir ${esc(g.nome)} ↗</a></div>
         ${msg ? `<div class="gw-msg ${msg[0]}">${esc(msg[1])}</div>` : ''}
       </div>`;
@@ -599,6 +600,13 @@ button{cursor:pointer}
       b.disabled = true; b.textContent = 'Testando…';
       try { const r = await api('/api/admin/gateways/' + id + '/testar', { method: 'POST', body: '{}' }); msg(r.ok ? 'ok' : 'mal', r.ok ? `Conectado (${r.modo}). As chaves salvas funcionam.` : 'Falhou: ' + r.erro); }
       catch (err) { if (err.message !== 'sessao') msg('mal', err.message); }
+      return;
+    }
+    if (b.dataset.a === 'webhook') {
+      const recriar = /Recriar/.test(b.textContent);
+      if (recriar && !confirm(`Criar um webhook novo no ${nome}? O secret antigo deixa de valer aqui.`)) return;
+      b.disabled = true; b.textContent = 'Criando…';
+      await postPg('/api/admin/gateways/' + id + '/webhook', { recriar }).then(() => msg('ok', 'Webhook criado no ' + nome + ' e secret salvo. Pagamentos confirmam sozinhos.')).catch(err => { if (err.message !== 'sessao') msg('mal', err.message); });
       return;
     }
     if (b.dataset.a === 'limpar') {

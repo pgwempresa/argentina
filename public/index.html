@@ -1453,6 +1453,24 @@
                   <div class="pg-nota">Transferí desde una cuenta <strong>a tu nombre</strong>: así acreditamos el pago automáticamente.</div>
                 </div>
 
+                <!-- CO · LeonaPay (Nequi / Bre-B): o banco exige documento e celular de quem paga -->
+                <div id="pgDadosCO" style="display:none">
+                  <div class="pg-nota" style="margin:0 0 10px">Para generar tu pago, el banco pide tu <strong>documento</strong> y <strong>celular</strong>.</div>
+                  <div style="display:flex;gap:8px">
+                    <select class="kiwi-input-field" id="fTipoDoc" aria-label="Tipo de documento" style="width:88px;flex:none;padding:0 8px;height:auto;margin-bottom:12px">
+                      <option value="CC">CC</option><option value="CE">CE</option><option value="TI">TI</option><option value="NIT">NIT</option>
+                    </select>
+                    <div class="kiwi-input" style="flex:1">
+                      <input class="kiwi-input-field" id="fDoc" type="text" inputmode="numeric" placeholder=" " autocomplete="off" maxlength="14">
+                      <label class="kiwi-label">Número de documento</label>
+                    </div>
+                  </div>
+                  <div class="kiwi-input">
+                    <input class="kiwi-input-field" id="fCel" type="tel" inputmode="numeric" placeholder=" " autocomplete="tel-national" maxlength="16">
+                    <label class="kiwi-label">Celular (ej. 300 123 4567)</label>
+                  </div>
+                </div>
+
                 <!-- Cartão: formulário seguro da Stripe -->
                 <div id="pgCartao" style="display:none">
                   <div class="pg-loading" id="pgLoading" style="display:none"><div class="kw-spin"></div> Cargando el pago seguro…</div>
@@ -2226,6 +2244,9 @@ function getCheckoutNome(){ return (document.getElementById('fNome')?.value || '
 function getCuit(){ return soDig(document.getElementById('fCuit')?.value); }
 function getCel(){ let d = soDig(document.getElementById('fCel')?.value); if(d.length === 12 && d.startsWith('57')) d = d.slice(2); return d; }
 function celValido(d){ return /^3\d{9}$/.test(d); }
+function getDoc(){ return soDig(document.getElementById('fDoc')?.value); }
+// métodos que o servidor diz que pedem documento e celular (gateway LeonaPay)
+const pedeDados = m => Array.isArray(srvCfg.dadosPagador) && srvCfg.dadosPagador.includes(m);
 function nomeValido(n){ const p = n.split(' '); return p.length >= (PAIS === 'AR' ? 2 : 1) && p.every(x => /^[\p{L}][\p{L}'’.-]*$/u.test(x)) && n.replace(/[^\p{L}]/gu, '').length >= 2; }
 function cuitValido(v){
   const d = soDig(v); if(!/^\d{11}$/.test(d)) return false;
@@ -2316,6 +2337,14 @@ function motivoDados(){
   if(/[0-9]/.test(nome)) return { txt: tx('nomeNum'), campo: 'fNome' };
   if(!nomeValido(nome)) return { txt: tx('nomeErr'), campo: 'fNome' };
   if(pg.metodo === 'transferencia' && getCuit() && !cuitValido(getCuit())) return { txt: tx('cuitErr'), campo: 'fCuit' };
+  if(pedeDados(pg.metodo)){
+    const d = getDoc();
+    if(!d) return { txt: 'Escribe tu número de documento (solo números).', campo: 'fDoc' };
+    if(d.length < 5 || d.length > 11) return { txt: 'Revisa tu número de documento: solo números, sin puntos.', campo: 'fDoc' };
+    const c = getCel();
+    if(!c) return { txt: 'Escribe tu celular.', campo: 'fCel' };
+    if(!celValido(c)) return { txt: 'Revisa tu celular: 10 números y empieza por 3 (ej. 300 123 4567).', campo: 'fCel' };
+  }
   return null;
 }
 function btnPagar(estado){
@@ -2352,6 +2381,7 @@ function escolherMetodo(m){
   hideErroCheckout();
   metodosLigados().forEach(x => { const b = document.getElementById('m-' + x); if(b){ b.classList.toggle('sel', x === m); b.setAttribute('aria-checked', x === m); } });
   document.getElementById('pgTransf').style.display = m === 'transferencia' ? 'block' : 'none';
+  document.getElementById('pgDadosCO').style.display = pedeDados(m) ? 'block' : 'none';
   document.getElementById('pgCartao').style.display = m === 'cartao' ? 'block' : 'none';
   if(m === 'cartao') montarCartao(); else btnPagar('pronto');
 }
@@ -2363,8 +2393,11 @@ function atualizarPg(){
   const ms = metodosLigados();
   if(!ms.length){ avisoPg(srvCfg.metodos ? tx('indisponivel') : 'Cargando…'); btnPagar('bloqueado'); return; }
   avisoPg('');
-  if(!metodoLigado('cartao')) document.getElementById('pgSeguro').textContent = 'Pago seguro y cifrado, procesado por XPag.';
+  if(!metodoLigado('cartao')) document.getElementById('pgSeguro').textContent = 'Pago seguro y cifrado.';
   if(!pg.metodo || !metodoLigado(pg.metodo)) return escolherMetodo(ms[0]);
+  // lista pode ter sido repintada (config nova): remarca o escolhido e os campos que ele pede
+  ms.forEach(x => { const b = document.getElementById('m-' + x); if(b){ b.classList.toggle('sel', x === pg.metodo); b.setAttribute('aria-checked', x === pg.metodo); } });
+  document.getElementById('pgDadosCO').style.display = pedeDados(pg.metodo) ? 'block' : 'none';
   if(pg.elements) try{ pg.elements.update({ amount: centavos(calcTotalCheckout()) }); }catch(_){}
   if(pg.estado !== 'pagando' && pg.estado !== 'carregando') btnPagar(pg.metodo === 'cartao' && !pg.peOk ? 'bloqueado' : 'pronto');
 }
@@ -2417,7 +2450,8 @@ async function iniciarCobranca(tentativa){
   const r = await fetch('/pagamento/iniciar', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ intentId: pg.intencao.id, metodo: pg.metodo, email: getCheckoutEmail(), nome: getCheckoutNome(),
-      documento: pg.metodo === 'transferencia' ? getCuit() : '', 
+      documento: pg.metodo === 'transferencia' ? getCuit() : pedeDados(pg.metodo) ? getDoc() : '',
+      tipoDoc: pedeDados(pg.metodo) ? (document.getElementById('fTipoDoc')?.value || 'CC') : undefined, celular: pedeDados(pg.metodo) ? getCel() : undefined, 
       quizData, utms: getUTMsFresh(), eventId: SESSION_EID, fbp: getFbp(), fbc: getFbc(), renovaDe: pg.renovaDe || '',
       obExtras, obCartinha, addon_colorir: addons.colorir, addon_expressa: addons.expressa }),
   }).catch(()=>{ throw new Error(tx('semRede')); });
@@ -2427,6 +2461,7 @@ async function iniciarCobranca(tentativa){
   if(d.code === 'NOME_INVALIDO') marcarCampo('fNome', true);
   if(d.code === 'CUIT_INVALIDO') marcarCampo('fCuit', true);
   if(d.code === 'CELULAR_INVALIDO') marcarCampo('fCel', true);
+  if(d.code === 'DOCUMENTO_INVALIDO') marcarCampo('fDoc', true);
   if(!r.ok || !d.reference) throw new Error(d.erro || tx('indisponivel'));
   pg.ultimoQuiz = quizData;
   return d;
@@ -2437,7 +2472,7 @@ async function pagar(){
   if(!pg.metodo || pg.estado === 'pagando' || pg.estado === 'carregando') return;
   const m = motivoDados();
   if(m){
-    if(m.campo === 'fEmail') reportarFalha('email_invalido'); else if(m.campo === 'fNome') reportarFalha('nome_invalido');
+    if(m.campo === 'fEmail') reportarFalha('email_invalido'); else if(m.campo === 'fNome') reportarFalha('nome_invalido'); else if(m.campo === 'fDoc') reportarFalha('documento_invalido'); else if(m.campo === 'fCel') reportarFalha('celular_invalido');
     marcarCampo(m.campo, true); showErroCheckout(m.txt); document.getElementById(m.campo)?.focus(); return;
   }
   const email = getCheckoutEmail();
@@ -2510,6 +2545,10 @@ async function renovarPagamento(metodo){
     const d = await r.json().catch(()=>({}));
     if(d.status === 'approved') return irParaAprovado(salvo.email);
     if(d.code === 'METODO_DESLIGADO') return tentarDeNovo(true); // esse método está desligado agora: vai para outro (mesma venda)
+    if(d.code === 'DOCUMENTO_INVALIDO' || d.code === 'CELULAR_INVALIDO'){ // agora o banco pede documento/celular: completa e gera (mesma venda)
+      await recarregarMetodos(); tentarDeNovo(false); if(pg.metodo !== salvo.metodo && metodoLigado(salvo.metodo)) escolherMetodo(salvo.metodo);
+      showErroCheckout('Para generar el pago nuevo, completa tu documento y celular.'); return;
+    }
     if(!r.ok || !d.reference) throw new Error(d.erro || tx('indisponivel'));
     mostra('transfFalhou', false);
     pagamentoGerado(d, d.metodo || metodo || salvo.metodo, salvo.email);
@@ -2628,8 +2667,8 @@ function dispararCompra(d, email){
 }
 
 // ao sair do campo, se o dado estiver errado, o campo fica vermelho
-['fEmail', 'fNome', 'fCuit', 'fCel'].forEach(id => document.getElementById(id)?.addEventListener('blur', ()=>{ const m = motivoDados(); if(m && m.campo === id && document.getElementById(id).value) marcarCampo(id, true); }));
-['fEmail', 'fNome', 'fCuit', 'fCel'].forEach(id => document.getElementById(id)?.addEventListener('input', ()=>{ marcarCampo(id, false); hideErroCheckout(); salvarQuiz(); }));
+['fEmail', 'fNome', 'fCuit', 'fCel', 'fDoc'].forEach(id => document.getElementById(id)?.addEventListener('blur', ()=>{ const m = motivoDados(); if(m && m.campo === id && document.getElementById(id).value) marcarCampo(id, true); }));
+['fEmail', 'fNome', 'fCuit', 'fCel', 'fDoc'].forEach(id => document.getElementById(id)?.addEventListener('input', ()=>{ marcarCampo(id, false); hideErroCheckout(); salvarQuiz(); }));
 
 function mostrarAguardando(total){
   document.getElementById('esperaTotal').textContent = fmtMoeda(total);
@@ -2813,6 +2852,7 @@ window.goTo = function(s){
     if(!pollingInt){ mostra('paymentMethodCard', true); mostra('esperaDisplay', false); mostra('transfDisplay', false); }
     if(metodoLigado('cartao')) carregarStripeJs().catch(()=>{}); // adianta o script do cartão
     syncCheckoutReceipt(); // também mostra os métodos de pagamento
+    if(!pagamentoTravado()) recarregarMetodos().then(()=>{ if(step === 'checkout' && !pagamentoTravado()) atualizarPg(); });
     if(!window._icFired){
       window._icFired = true;
       const moeda = srvCfg.moeda || 'ARS';
@@ -2870,7 +2910,7 @@ window.addEventListener('popstate', e => {
 // ── PROGRESSO DO QUIZ — guardado no aparelho a cada passo ─────────────────────
 // Recarregar, voltar do Instagram ou abrir de novo o site continua no mesmo passo, com tudo preenchido.
 var _restaurandoQuiz = false;
-const QUIZ_CAMPOS = () => [...document.querySelectorAll('[id^="q-"]')].filter(e => 'value' in e).map(e => e.id).concat(['fEmail', 'fNome']);
+const QUIZ_CAMPOS = () => [...document.querySelectorAll('[id^="q-"]')].filter(e => 'value' in e).map(e => e.id).concat(['fEmail', 'fNome', 'fTipoDoc', 'fDoc', 'fCel']);
 function salvarQuiz(){
   try{ // pode ser chamado antes de o script terminar de carregar: nunca deixa a página quebrar
     if(_restaurandoQuiz || step === 'aprovado') return;
@@ -2927,6 +2967,14 @@ function aplicarPrecos(){
   set('obPreco', OB_PRECO); set('obCartinhaPreco', OB_CARTINHA_PRECO);
   const anc = document.getElementById('priceAnchorOld'); if(anc) anc.textContent = 'Antes ' + fmtMoeda(PRICES.base) + ', ahora solo';
   updateReceipts();
+}
+// Métodos e gateways mudam no painel a qualquer hora: ao chegar no checkout, pega a lista atual
+// (quem abriu o quiz há 20 min não pode ver um método que foi desligado, nem perder os campos novos)
+async function recarregarMetodos(){
+  try{
+    const c = await (await fetch('/config', { cache: 'no-store' })).json();
+    if(Array.isArray(c.metodos)){ srvCfg.metodos = c.metodos; srvCfg.dadosPagador = c.dadosPagador || []; if(c.stripe) srvCfg.stripe = c.stripe; pg.metodosPintados = ''; }
+  }catch(_){}
 }
 (async function initSrv(){
   try{
