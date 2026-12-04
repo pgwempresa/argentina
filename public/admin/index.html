@@ -388,7 +388,8 @@ button{cursor:pointer}
   ];
   const TIPO_FALHA = {
     email_invalido: 'E-mail inválido', nome_invalido: 'Nome e apelido inválidos', pagamento_falhou: 'Pagamento não concluído',
-    cobranca_falhou: 'Cobrança recusada', xpag_sem_resposta: 'Sem resposta da XPag', stripe_sem_resposta: 'Sem resposta da Stripe',
+    cobranca_falhou: 'Cobrança recusada', xpag_sem_resposta: 'Sem resposta da XPag', stripe_sem_resposta: 'Sem resposta da Stripe', leonapay_sem_resposta: 'Sem resposta da LeonaPay',
+    documento_invalido: 'Documento inválido ou vazio', celular_invalido: 'Celular inválido ou vazio',
     sem_chave: 'Chave de pagamento em falta', stripe_js: 'Formulário do cartão não carregou',
   };
   const CAB_PEDIDOS = '<span>Data</span><span>Criança</span><span>Cliente</span><span>Extras</span><span class="dir">Total</span><span class="dir">Estado</span>';
@@ -396,11 +397,12 @@ button{cursor:pointer}
   const UTM = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'src', 'sck'];
 
   const EVENTO = {
-    transferencia_gerada: 'CVU gerado (transferência)', venda_gerada: 'Venda gerada (Purchase no Facebook)', utmify: 'Falha ao enviar para a UTMify', pagamento_gerado: 'Pagamento gerado (XPag)', cartao_aberto: 'Pagamento com cartão iniciado',
+    transferencia_gerada: 'CVU gerado (transferência)', venda_gerada: 'Venda gerada (Purchase no Facebook)', utmify: 'Falha ao enviar para a UTMify', pagamento_gerado: 'Pagamento gerado (Nequi / Bre-B)', cartao_aberto: 'Pagamento com cartão iniciado',
     cartao_recusado: 'Cartão recusado', pagamento_confirmado: 'Pagamento confirmado', pagamento_expirado: 'Pagamento expirado',
     pagamento_recusado: 'Pagamento recusado', pagamento_estornado: 'Pagamento estornado',
     email_invalido: 'E-mail inválido', nome_invalido: 'Nome e apelido inválidos', pagamento_falhou: 'Pagamento não concluído no formulário',
-    cobranca_falhou: 'Cobrança recusada', xpag_sem_resposta: 'XPag sem resposta', stripe_sem_resposta: 'Stripe sem resposta', stripe_js: 'Formulário do cartão não carregou',
+    cobranca_falhou: 'Cobrança recusada', xpag_sem_resposta: 'XPag sem resposta', stripe_sem_resposta: 'Stripe sem resposta', leonapay_sem_resposta: 'LeonaPay sem resposta', stripe_js: 'Formulário do cartão não carregou',
+    documento_invalido: 'Documento inválido ou vazio', celular_invalido: 'Celular inválido ou vazio',
     consulta_falhou: 'Falha ao consultar o pagamento', pagamento_divergente: 'Pagamento não confere com o pedido', sem_chave: 'Chave de pagamento em falta',
     webhook: 'Webhook', webhook_invalido: 'Webhook com assinatura inválida', webhook_divergente: 'Webhook não confere com o pedido',
     webhook_desconhecido: 'Webhook de pedido desconhecido', meta_capi: 'Erro na API da Meta',
@@ -419,7 +421,9 @@ button{cursor:pointer}
   const st = { pedidos: [], falhas: [], logs: [], vista: 'pedidos', nivel: null, limiteLogs: 150, periodo: 'hoje', tab: 'todos', busca: '', limite: 100, carregadoEm: 0, aberto: null };
 
   const extrasDe = p => [p.addon_colorir && 'Colorir', p.addon_expressa && 'Expressa', p.obExtras && '+2 Histórias', p.obCartinha && 'Carta Niño Dios'].filter(Boolean);
-  const metodoTxt = p => ({ transferencia: 'Transferência', nequi: p.instrucao && !p.instrucao.push && p.instrucao.metodo === 'NEQUI_QR' ? 'Nequi (QR)' : 'Nequi', breb: 'Bre-B', cartao: 'Cartão' }[p.metodo] || p.metodo || '—');
+  const GW_NOME = { xpag: 'XPag', leonapay: 'LeonaPay', stripe: 'Stripe' };
+  const metodoTxt = p => ({ transferencia: 'Transferência', nequi: p.instrucao && !p.instrucao.push && p.instrucao.metodo === 'NEQUI_QR' ? 'Nequi (QR)' : 'Nequi', breb: 'Bre-B', cartao: 'Cartão' }[p.metodo] || p.metodo || '—')
+    + (p.gateway === 'leonapay' ? ' · LeonaPay' : '');
   const crianca = p => p.quizData?.child_name_full || p.quizData?.child_name || 'Sem nome';
   const grupo = s => (s === 'expired' || s === 'rejected') ? 'falhou' : s;
   // Cada vez que o formulário de pagamento reabre (erro no cartão, PIN errado, "tentar de novo")
@@ -644,6 +648,11 @@ button{cursor:pointer}
     if (!s.chaves) { mal = true; partes.push(s.erro ? `Stripe: <code>${esc(s.erro)}</code>` : 'Stripe: chaves não configuradas — cadastre <code>STRIPE_SECRET_KEY</code> e <code>STRIPE_PUBLISHABLE_KEY</code>. Sem elas o cartão não aparece.'); }
     else if (s.erro) { mal = true; partes.push(`Stripe: a chave foi recusada — <code>${esc(s.erro)}</code>.`); }
     else partes.push(`Stripe ligada · <code>${esc(s.modo)}</code>${s.conta ? ' · ' + esc(s.conta) : ''} · webhook ${s.webhookAssinado ? 'com assinatura' : 'sem <code>STRIPE_WEBHOOK_SECRET</code> (confirmação por consulta)'}`);
+    if (g.leonapay?.chaves) {
+      const l = g.leonapay;
+      if (l.erro) { mal = true; partes.push(`LeonaPay: <code>${esc(l.erro)}</code>`); }
+      else partes.push(`LeonaPay ligada · <code>${esc(l.modo)}</code> · webhook ${l.webhookAssinado ? 'com assinatura' : 'sem <code>whsec_</code> (confirmação por consulta)'}`);
+    }
     if (g.meta) partes.push(`Meta Pixel <code>${esc(g.meta.pixel)}</code> · ${g.meta.api ? 'API de Conversões ligada' : 'sem <code>META_TOKEN</code> (só Pixel)'} · compra contada na <b>venda gerada</b>`);
     if (g.utmify) partes.push(g.utmify.chaves ? 'UTMify ligada · gerada = pendente, paga = aprovada' : 'UTMify: sem <code>UTMIFY_TOKEN</code>');
     el.className = 'zen ' + (mal ? 'mal' : 'ok'); el.innerHTML = '<div>' + partes.join('<br>') + '</div>'; el.hidden = st.vista === 'pagamentos';
@@ -776,7 +785,12 @@ button{cursor:pointer}
     if (f.tipo === 'pagamento_falhou') return 'O cliente tentou pagar com cartão e não concluiu (recusado pelo banco, 3D Secure não confirmado ou dados errados). Nada foi cobrado; pode tentar de novo no mesmo formulário.';
     if (f.tipo === 'stripe_js') return 'O formulário da Stripe não carregou no navegador do cliente (rede, bloqueador ou chave pública errada). Confirme a STRIPE_PUBLISHABLE_KEY.';
     if (f.tipo === 'sem_chave') return 'Cadastre as chaves (XPAG_CLIENT_ID/XPAG_CLIENT_SECRET ou STRIPE_SECRET_KEY/STRIPE_PUBLISHABLE_KEY) nas variáveis da Vercel e faça redeploy.';
-    if (f.tipo === 'xpag_sem_resposta' || f.tipo === 'stripe_sem_resposta') return 'O provedor não respondeu a tempo. Se o cliente tentar de novo, é usada a mesma referência — não duplica a cobrança.';
+    if (f.tipo === 'documento_invalido') return 'O cliente não preencheu o documento (ou só com letras/curto). A LeonaPay exige documento: o cliente viu o aviso para corrigir.';
+    if (f.tipo === 'celular_invalido') return 'O celular precisa ter 10 números e começar por 3. A LeonaPay exige celular: o cliente viu o aviso para corrigir.';
+    if (f.provedor === 'leonapay' && (f.http === 401 || f.http === 403)) return 'A LeonaPay recusou a API key. Confira em Pagamentos → LeonaPay → Testar conexão.';
+    if (f.provedor === 'leonapay' && f.http === 429) return 'Limite de requisições da LeonaPay atingido (por IP). Se repetir, avise a LeonaPay.';
+    if (f.provedor === 'leonapay') return 'Se repetir, envie a referência do pedido e o código (' + (f.codigo || 'sem código') + ') ao suporte da LeonaPay. Dá para trocar o gateway do método em Pagamentos.';
+    if (f.tipo === 'xpag_sem_resposta' || f.tipo === 'stripe_sem_resposta' || f.tipo === 'leonapay_sem_resposta') return 'O provedor não respondeu a tempo. Se o cliente tentar de novo, é usada a mesma referência — não duplica a cobrança.';
     if (f.provedor === 'xpag' && (f.http === 401 || f.http === 403)) return 'A XPag recusou a credencial ou a permissão de cash-in. Confirme as chaves em Integrações → API e se a conta tem ARS liberado.';
     if (f.provedor === 'stripe' && (f.http === 401 || f.http === 403)) return 'A Stripe recusou a chave secreta. Confirme a STRIPE_SECRET_KEY (live ou test).';
     if (f.codigo === 'currency_not_enabled' || f.codigo === 'currency_not_supported') return 'A moeda (ARS/COP) não está liberada nesta conta XPag. Peça à XPag para ativar.';
@@ -856,6 +870,7 @@ button{cursor:pointer}
   }
   function dicaLog(l) {
     if (l.tipo === 'admin_senha_errada' || l.tipo === 'admin_bloqueado') return 'Se não foi você, troque a ADMIN_SENHA na Vercel e faça redeploy — isso encerra todas as sessões.';
+    if (l.tipo === 'webhook_invalido' && l.provedor === 'leonapay') return 'Webhook da LeonaPay com assinatura errada. Confira o Webhook secret (whsec_…) em Pagamentos → LeonaPay. Nada foi liberado sem consulta à LeonaPay.';
     if (l.tipo === 'webhook_invalido') return l.provedor === 'stripe' ? 'Chegou um webhook sem a assinatura certa. Confirme se STRIPE_WEBHOOK_SECRET é o "Signing secret" (whsec_…) do endpoint /webhooks/stripe.' : 'A XPag assina com o client_secret da chave mais antiga ativa. O pedido foi conferido por consulta à XPag, então nada foi liberado sem confirmação.';
     if (l.tipo === 'webhook_divergente' || l.tipo === 'pagamento_divergente') return 'O valor, a moeda ou a referência não batem com o pedido guardado — por segurança o pedido NÃO foi liberado. Confira no painel da XPag/Stripe antes de entregar.';
     if (l.tipo === 'webhook_desconhecido') return 'Chegou um aviso de uma cobrança que não está no banco deste site (pode ser de outro site na mesma conta).';
@@ -928,8 +943,9 @@ button{cursor:pointer}
       <section class="sec"><h3>Pedido</h3><dl class="kv">
         <dt>Gerado</dt><dd class="num">${esc(fCompleta.format(new Date(p.criadoEm)))}</dd>
         ${p.pagoEm ? `<dt>Pago</dt><dd class="num">${esc(fCompleta.format(new Date(p.pagoEm)))}</dd>` : ''}
-        <dt>Pagamento</dt><dd>${esc(metodoTxt(p))}${p.stripePi ? ` · ${esc(p.stripePi)}` : ''}${p.xpagRequest ? ` · ${esc(p.xpagRequest)}` : ''}${p.sandbox ? ' · <b>sandbox</b>' : ''}</dd>
-        ${p.documento ? `<dt>CUIT/CUIL</dt><dd class="num">${esc(p.documento)}</dd>` : ''}
+        <dt>Pagamento</dt><dd>${esc(metodoTxt(p))}${p.stripePi ? ` · ${esc(p.stripePi)}` : ''}${p.xpagRequest ? ` · ${esc(p.xpagRequest)}` : ''}${p.leonaId ? ` · ${esc(p.leonaId)}` : ''}${p.sandbox ? ' · <b>sandbox</b>' : ''}</dd>
+        ${p.documento ? `<dt>${p.tipoDoc ? 'Documento (' + esc(p.tipoDoc) + ')' : 'CUIT/CUIL'}</dt><dd class="num">${esc(p.documento)}</dd>` : ''}
+        ${p.celular ? `<dt>Celular</dt><dd class="num">${esc(p.celular)}</dd>` : ''}
         ${p.instrucao?.cvu ? `<dt>CVU mostrado</dt><dd class="num">${esc(p.instrucao.cvu)}</dd>` : ''}
         ${p.instrucao?.chave ? `<dt>Llave Bre-B</dt><dd class="num">${esc(p.instrucao.chave)}</dd>` : ''}
         ${p.celular ? `<dt>Celular Nequi</dt><dd class="num">${esc(p.celular)}</dd>` : ''}
@@ -991,7 +1007,7 @@ button{cursor:pointer}
       ['Cliente', p => p.nome || p.quizData?.mom_name], ['E-mail', p => p.email],
       ...CAMPOS.map(([k, r]) => [r, p => p.quizData?.[k]]),
       ['Extras', p => extrasDe(p).join(', ')], ['Desconto', p => p.quizData?.has_discount],
-      ['Referência', p => p.reference], ['Método', p => metodoTxt(p)], ['ID provedor', p => p.stripePi || p.xpagRequest || ''],
+      ['Referência', p => p.reference], ['Método', p => metodoTxt(p)], ['ID provedor', p => p.stripePi || p.xpagRequest || p.leonaId || ''],
       ...UTM.map(k => [k, p => p.utms?.[k]]),
     ];
     const cel = v => { const s = String(v ?? ''); return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };

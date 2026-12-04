@@ -696,7 +696,8 @@ async function webhookLeona(req, res) {
       mensagem: v.motivo === 'fora_do_prazo' ? 'Timestamp fora do prazo de 5 min — estado confirmado por consulta' : 'Assinatura não confere — estado confirmado por consulta' });
   }
   const evId = String(req.get('x-leonapay-event-id') || ev.id || '');
-  if (v.ok && evId) { if (eventosLeonaVistos.has(evId)) return res.sendStatus(200); eventosLeonaVistos.set(evId, Date.now()); if (eventosLeonaVistos.size > 5000) eventosLeonaVistos.clear(); }
+  if (v.ok && evId && eventosLeonaVistos.has(evId)) return res.sendStatus(200); // reentrega do mesmo evento
+  const visto = () => { if (v.ok && evId) { eventosLeonaVistos.set(evId, Date.now()); if (eventosLeonaVistos.size > 5000) eventosLeonaVistos.clear(); } };
   try {
     const d = ev.data && typeof ev.data === 'object' ? ev.data : {};
     const ref = String(d.reference || '');
@@ -713,6 +714,7 @@ async function webhookLeona(req, res) {
     const { status } = await consultarPedido(pedido);
     if (status !== 'pending') { cacheStatus(pedido.id, status, 10 * 60e3); await registrarStatus(pedido, status, 'webhook'); }
     else if (pedido.instrucao) { const c = statusCache.get(pedido.id); if (c) c.instrucao = pedido.instrucao; }
+    visto();
     res.sendStatus(200);
   } catch (e) {
     log('[webhook leonapay] erro', e.message);
@@ -837,6 +839,7 @@ async function iniciarPagamento(req, res) {
           payer: { name: nome, email, phone: '+57' + celular, taxId: documento, documentType: tipoDoc },
         }, idemLeona(reference));
         pedido.leonaId = corta(t.id, 120); pedido.sandbox = LEONA_MODO === 'test' || undefined;
+        await comTimeout(store.salvar(pedido).catch(() => {}), 3000); // o webhook "pending" pode chegar antes da llave
         // a llave chega uns segundos depois da criação: espera até ~9 s para já mostrar na resposta
         let instrucao = instrucaoLeona(t);
         for (let i = 0; !instrucao && i < 6; i++) {
@@ -993,7 +996,10 @@ app.get('/status/:id', async (req, res) => {
     if (!pedido) return res.status(404).json({ status: 'not_found' });
     if (pedido.status === 'pago') { cacheStatus(id, 'approved', 10 * 60e3); return res.json({ status: 'approved' }); }
     const { status, instrucao } = await consultarPedido(pedido);
-    cacheStatus(id, status, status === 'pending' ? 4000 : 10 * 60e3);
+    // LeonaPay: com a llave já na tela, quem confirma é o webhook (comprovado em produção); a consulta só a cada 20 s
+    // por pedido — a doc pede para não fazer polling contínuo e o limite é 1.000 req / 5 min por IP do servidor.
+    const ttlPend = gwDoPedido(pedido) === 'leonapay' && instrucao ? 20000 : 4000;
+    cacheStatus(id, status, status === 'pending' ? ttlPend : 10 * 60e3);
     if (instrucao) statusCache.get(id).instrucao = instrucao;
     await registrarStatus(pedido, status, 'consulta', req);
     res.json({ status: status === 'refunded' ? 'rejected' : status, ...(instrucao ? { instrucao } : {}) });
@@ -1112,8 +1118,10 @@ async function diagnostico() {
   const tarefas = [];
   if (TEM_XPAG) tarefas.push(testarGateway('xpag', cred.xpag).then(e => { xp.erro = e; }));
   if (STRIPE_SK) tarefas.push(testarGateway('stripe', cred.stripe).then(e => { st.erro = e; if (!e) st.conta = /^rk_/.test(STRIPE_SK) ? 'chave restrita' : 'chave secreta'; }));
+  const lp = { chaves: TEM_LEONA, modo: LEONA_MODO, webhookAssinado: !!LEONA_WH, erro: null };
+  if (TEM_LEONA && CFG.metodos.some(m => gatewayDe(m) === 'leonapay')) tarefas.push(testarGateway('leonapay', cred.leonapay).then(e => { lp.erro = e; }));
   await comTimeout(Promise.all(tarefas), 6000);
-  return { xpag: xp, stripe: st, utmify: { chaves: !!UTMIFY_TOKEN }, meta: { pixel: PIXEL_ID, api: !!META_TOKEN }, pais: PAIS, moeda: MOEDA };
+  return { xpag: xp, stripe: st, leonapay: lp, utmify: { chaves: !!UTMIFY_TOKEN }, meta: { pixel: PIXEL_ID, api: !!META_TOKEN }, pais: PAIS, moeda: MOEDA };
 }
 
 app.get('/api/admin/pedidos', exigeSessao, async (req, res) => {
